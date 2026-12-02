@@ -550,7 +550,8 @@ A Medicare Part D plan's pharmacies are a pharmacy search narrowed by one of the
 A plan names up to four, one for each kind of pharmacy CMS's Part D files flag, each with the id
 `Organization-part-d-{plan}-{kind}`: `retail`, `mail-order`, `preferred-retail` or
 `preferred-mail-order`. Each row's `networks` then names every one of that plan's networks that
-lists the pharmacy, so `preferred` says whether the plan prefers it:
+lists the pharmacy, so `preferred` says whether any of them is a preferred one, and each network's
+`kind` says which:
 
 ```ts
 const retail = await haau3.searchHealthcareServiceWithIncludes({
@@ -575,13 +576,22 @@ one with severity `warning` when the API could not read Medicare Part D's files:
 is then `undefined`. Nothing is fetched and nothing is replaced in place.
 
 `pharmacyViews()` makes a row of every `HealthcareService` the page matched, and throws a
-`Haau3Error` in two cases. A pharmacy names an `Organization` or `Location` the page does not hold,
-which happens when the page was searched without its includes, so the message says to search with
-`searchHealthcareServiceWithIncludes()`. Or, as `resolve()` does, two entries could each be the one a
-reference names. A resource of another type than the reference's element allows is left out. A
-service that is not a pharmacy leaves out what the page does not hold: the API offers includes on a
-pharmacy search only, one that sends `service-category=pharm` or a NUCC pharmacy `specialty`, and
-answers `400` when the directory's own search asks for one.
+`Haau3Error` in three cases:
+
+- A pharmacy names an `Organization` or `Location` the page does not hold, on a pharmacy search that
+  did not ask for its include, so the message says to search with
+  `searchHealthcareServiceWithIncludes()`. The page's `self` link says what the search asked for, and
+  a page without one is read as a search that asked for nothing.
+- The page holds it, but not where FHIR's rules for a Bundle find it from the reference: each entry
+  needs its full URL, on the same base as the entry that names it, as the API serves them.
+- As `resolve()` does, two entries could each be the one a reference names.
+
+Anything else is left out: a resource of another type than the reference's element allows, a
+resource a search asked for and the page still lacks, and whatever a service that is not a pharmacy,
+or a page from the directory's own search, names and the page does not hold. The API offers includes
+on a pharmacy search only, one that sends `service-category=pharm` or a NUCC pharmacy `specialty`,
+and answers `400` when the directory's own search asks for one. A value of another shape than FHIR
+gives it is read as absent, so one malformed record never fails a page.
 
 The helper takes `SearchHealthcareServiceWithIncludesParams`: every parameter
 `searchHealthcareService()` takes but `_include`, which its types refuse, and it sends nothing else.

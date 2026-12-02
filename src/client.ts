@@ -371,11 +371,12 @@ export class Haau3 extends Operations {
    * }
    * ```
    *
-   * A pharmacy names its Organization and store, so a page that holds neither was searched without
-   * its includes, and that throws a {@link Haau3Error} naming the fix. A service that is not a
-   * pharmacy leaves out what the page does not hold, and nothing is fetched for it. A missing
-   * `partD` means not known, never not listed: {@link outcomes} says why. Paging: call it on each
-   * page {@link pages} gives.
+   * A pharmacy names its Organization and store, so a pharmacy search's page missing either, from a
+   * search that did not ask for its include, was searched without its includes, and that throws a
+   * {@link Haau3Error} naming the fix; the page's self link says what was asked. A page from any other
+   * search, and a service that is not a pharmacy, leave out what the page does not hold, and nothing
+   * is fetched for it. A missing `partD` means not known, never not listed: {@link outcomes} says
+   * why. Paging: call it on each page {@link pages} gives.
    */
   pharmacyViews(page: Bundle): PharmacyView[] {
     return pharmacyViewsOf(page);

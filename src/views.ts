@@ -246,8 +246,13 @@ function follow<K extends FhirResource["resourceType"]>(
   return ofType(find(page, holders, reference, from), types);
 }
 
-/** The resource a reference names, of any type, found from `from` by FHIR's rules for a Bundle. */
+/**
+ * The resource a reference names, of any type, found from `from` by FHIR's rules for a Bundle. A
+ * value that is not a Reference object, such as a bare string, names nothing here, as FHIR gives it
+ * no meaning.
+ */
 function find(page: Bundle, holders: Holders, reference: Reference | undefined, from: Resource): Resource | undefined {
+  if (typeof reference !== "object" || reference === null || Array.isArray(reference)) return undefined;
   const holder = holders.get(from) ?? from;
   const found = resolveIn(page, reference, { from: holder });
   if (found !== undefined && !holders.has(found)) holders.set(found, reference?.reference?.startsWith("#") ? holder : found);
@@ -297,8 +302,8 @@ function isVirtual(location: Location): boolean {
 
 /** The value of the first extension under `url` that carries the value it is read for. */
 function extensionValue<T>(holder: { extension?: Extension[] | undefined }, url: string, read: (extension: Extension) => T | undefined): T | undefined {
-  for (const extension of holder.extension ?? []) {
-    if (extension.url !== url) continue;
+  for (const extension of Array.isArray(holder.extension) ? holder.extension : []) {
+    if (extension?.url !== url) continue;
     const value = read(extension);
     if (value !== undefined) return value;
   }
@@ -339,60 +344,127 @@ export function slotViews(page: Bundle): SlotView[] {
   });
 }
 
-/** Whether a HealthcareService says it is a pharmacy: category `pharm`, as the API serves every pharmacy. */
-function isPharmacy(service: HealthcareService): boolean {
-  return (service.category ?? []).some((concept) =>
-    (concept.coding ?? []).some((coding) => coding.system === SERVICE_CATEGORY && coding.code === "pharm"),
-  );
+/** A list as FHIR gives one, or none for a value of another shape, so one malformed record never fails a page. */
+function list<T>(value: T[] | undefined | null): T[] {
+  return Array.isArray(value) ? value.filter((item) => item !== null && item !== undefined) : [];
 }
 
-/** Whether a reference names an entry by its address, which a search's include brings: not `#id`, not an identifier alone. */
-function namesAnEntry(reference: Reference | undefined): boolean {
+/** Whether a HealthcareService says it is a pharmacy: category `pharm`, as the API serves every pharmacy. */
+function isPharmacy(service: HealthcareService): boolean {
+  return list(service.category).some((concept) => list(concept.coding).some((coding) => coding.system === SERVICE_CATEGORY && coding.code === "pharm"));
+}
+
+/** The include that brings a pharmacy's Organization or its store. */
+const INCLUDE_OF = { Organization: "HealthcareService:organization", Location: "HealthcareService:location" } as const;
+
+/** What a page's self link, FHIR's record of the search that made it, says: whether it was a pharmacy search, and the includes it asked for. */
+interface SearchRun {
+  pharmacy: boolean;
+  includes: string[];
+}
+
+/** The search run that made the page, from its self link; undefined when it has none that is a URL. */
+function searchRun(page: Bundle): SearchRun | undefined {
+  const self = list(page.link).find((link) => link.relation === "self")?.url;
+  if (typeof self !== "string") return undefined;
+  let url: URL;
+  try {
+    // A base only so a relative link can be read; nothing is fetched.
+    url = new URL(self, "https://self-link.invalid");
+  } catch {
+    return undefined;
+  }
+  const query = url.searchParams;
+  return {
+    // The API's rule for a pharmacy search, the only search that takes these includes.
+    pharmacy: query.has("service-category") || query.has("specialty"),
+    includes: query.getAll("_include").flatMap((value) => value.split(",")),
+  };
+}
+
+/** A reference's target type and id, when it names an entry by a RESTful address; undefined for any other target, such as `urn:uuid:`. */
+const TYPED_TARGET = /(?:^|\/)([A-Z][A-Za-z]+)\/([A-Za-z0-9\-.]{1,64})(?:\/_history\/[A-Za-z0-9\-.]{1,64})?$/;
+
+/**
+ * Whether a reference names an entry of `type` by its address, which a search's include brings: not
+ * `#id`, not an identifier alone, not an entry of another type. A target whose type cannot be read
+ * from its address, such as `urn:uuid:`, counts.
+ */
+function namesAnEntryOf(reference: Reference | undefined, type: string): boolean {
   const target = reference?.reference;
-  return typeof target === "string" && target !== "" && !target.startsWith("#");
+  if (typeof target !== "string" || target.trim() === "" || target.startsWith("#")) return false;
+  const named = TYPED_TARGET.exec(target);
+  return named === null || named[1] === type;
+}
+
+/** Whether the page holds a resource of `type` with the id a reference names, at any address. */
+function holdsAnywhere(page: Bundle, reference: Reference | undefined, type: string): boolean {
+  const target = reference?.reference;
+  const id = typeof target === "string" ? TYPED_TARGET.exec(target)?.[2] : undefined;
+  return id !== undefined && list(page.entry).some((entry) => entry.resource?.resourceType === type && entry.resource.id === id);
 }
 
 /**
- * The resource a pharmacy names, of `type`. A pharmacy naming one the page holds no entry for was
- * searched without its includes, and that throws, naming the fix; a resource of another type is left
- * out. Any other service leaves out a resource the page does not hold.
+ * The resource a pharmacy names, of `type`. When a pharmacy names one the page holds no entry for,
+ * and the search that made the page was a pharmacy search that did not ask for its include (or the
+ * page does not say what search made it), the page was searched without its includes, and that
+ * throws, naming the fix. A page that holds the resource where FHIR's rules for a Bundle do not
+ * resolve the reference throws, saying so. Anything else is left out: a resource of another type, a
+ * service that is not a pharmacy, and a page from any other search, which cannot ask for includes.
  */
 function reach<K extends "Organization" | "Location">(
   page: Bundle,
   holders: Holders,
+  run: SearchRun | undefined,
   reference: Reference | undefined,
   service: HealthcareService,
   type: K,
   pharmacy: boolean,
 ): Extract<FhirResource, { resourceType: K }> | undefined {
   const found = find(page, holders, reference, service);
-  if (found === undefined && pharmacy && namesAnEntry(reference)) {
-    throw new Haau3Error(
-      `A pharmacy in this page names ${type === "Organization" ? "an Organization" : "a Location"} the page does not hold. A pharmacy ` +
-        "search with its includes holds each pharmacy's Organization and store: search with searchHealthcareServiceWithIncludes, " +
-        "or send _include=HealthcareService:organization and _include=HealthcareService:location.",
-    );
+  if (found === undefined && pharmacy && (run === undefined || run.pharmacy) && namesAnEntryOf(reference, type)) {
+    const named = type === "Organization" ? "an Organization" : "a Location";
+    if (holdsAnywhere(page, reference, type)) {
+      throw new Haau3Error(
+        `A pharmacy in this page names ${named} the page holds, but not where FHIR's rules for a Bundle find it from the ` +
+          "reference: each entry needs its full URL, on the same base as the entry that names it, as the API serves them. " +
+          "resolve() follows the same rules.",
+      );
+    }
+    if (run === undefined || !run.includes.includes(INCLUDE_OF[type])) {
+      throw new Haau3Error(
+        `A pharmacy in this page names ${named} the page does not hold. A pharmacy search with its includes holds each ` +
+          "pharmacy's Organization and store: search with searchHealthcareServiceWithIncludes, or send " +
+          "_include=HealthcareService:organization and _include=HealthcareService:location.",
+      );
+    }
   }
   return ofType(found, [type]);
 }
 
-/** A non-empty string, or undefined. */
-const text = (value: string | undefined): string | undefined => (typeof value === "string" && value !== "" ? value : undefined);
+/** A string with something in it besides spaces, as served; undefined for anything else. */
+const text = (value: unknown): string | undefined => (typeof value === "string" && value.trim() !== "" ? value : undefined);
 
 /** The first phone number among telecoms, in order. */
 function firstPhone(...telecoms: (ContactPoint[] | undefined)[]): string | undefined {
   for (const telecom of telecoms) {
-    for (const point of telecom ?? []) {
-      if (point.system === "phone" && text(point.value)) return point.value;
+    for (const point of list(telecom)) {
+      const value = text(point.value);
+      if (point.system === "phone" && value !== undefined) return value;
     }
   }
   return undefined;
 }
 
+/** Whether a value is an Address with something in it: an object, not a list, with at least one element. */
+function isAddress(value: unknown): value is Address {
+  return typeof value === "object" && value !== null && !Array.isArray(value) && Object.keys(value).length > 0;
+}
+
 /** The Part D Listing's three parts, from the first of its extensions that carries all three. */
 function partDListing(service: HealthcareService): PartDListing | undefined {
   return extensionValue(service, PART_D_LISTING, (extension) => {
-    const part = (url: string) => (extension.extension ?? []).find((sub) => sub.url === url);
+    const part = (url: string) => list(extension.extension).find((sub) => sub.url === url);
     const listed = part("listed")?.valueBoolean;
     const asOf = text(part("asOf")?.valueDate);
     const contractYear = text(part("contractYear")?.valueDate);
@@ -400,21 +472,25 @@ function partDListing(service: HealthcareService): PartDListing | undefined {
   });
 }
 
-/** The networks a service's Network References name, each once; a reference naming no Organization by id is left out. */
+/**
+ * The networks a service's Network References name, each once, a later reference giving a name the
+ * first lacked; a reference naming no Organization by id is left out.
+ */
 function networksOf(service: HealthcareService): PharmacyNetwork[] {
   const networks: PharmacyNetwork[] = [];
-  for (const extension of service.extension ?? []) {
+  for (const extension of list(service.extension)) {
     if (extension.url !== NETWORK_REFERENCE) continue;
     const target = extension.valueReference?.reference;
     const id = typeof target === "string" ? ORGANIZATION_ID.exec(target)?.[1] : undefined;
-    if (id === undefined || networks.some((network) => network.id === id)) continue;
+    if (id === undefined) continue;
+    const name = text(extension.valueReference?.display);
+    const known = networks.find((network) => network.id === id);
+    if (known) {
+      known.name ??= name;
+      continue;
+    }
     const partD = PART_D_NETWORK_ID.exec(id);
-    networks.push({
-      id,
-      name: text(extension.valueReference?.display),
-      plan: partD?.[1],
-      kind: partD?.[2] as PartDNetworkKind | undefined,
-    });
+    networks.push({ id, name, plan: partD?.[1], kind: partD?.[2] as PartDNetworkKind | undefined });
   }
   return networks;
 }
@@ -422,23 +498,26 @@ function networksOf(service: HealthcareService): PharmacyNetwork[] {
 /** Each HealthcareService a search page matched, as a pharmacy's row; see {@link Haau3.pharmacyViews}. */
 export function pharmacyViews(page: Bundle): PharmacyView[] {
   const holders: Holders = new Map();
+  const run = searchRun(page);
   return matchesIn(page, "HealthcareService").map((service) => {
     const pharmacy = isPharmacy(service);
-    const organization = reach(page, holders, service.providedBy, service, "Organization", pharmacy);
+    const organization = reach(page, holders, run, service.providedBy, service, "Organization", pharmacy);
     const locations: Location[] = [];
-    for (const reference of service.location ?? []) {
-      const location = reach(page, holders, reference, service, "Location", pharmacy);
+    for (const reference of list(service.location)) {
+      const location = reach(page, holders, run, reference, service, "Location", pharmacy);
       if (location) once(locations, location);
     }
     const networks = networksOf(service);
     const kinds = networks.flatMap((network) => (network.kind ? [network.kind] : []));
+    const npi = list(organization?.identifier).find((identifier) => identifier.system === NPI_SYSTEM && text(identifier.value) !== undefined);
+    const address = locations.map((location) => location.address).find(isAddress) ?? list(organization?.address).find(isAddress);
     return {
-      npi: text(organization?.identifier?.find((identifier) => identifier.system === NPI_SYSTEM && text(identifier.value))?.value),
+      npi: text(npi?.value),
       name: text(service.name) ?? text(organization?.name),
-      address: locations.find((location) => location.address)?.address ?? organization?.address?.[0],
+      address,
       phone: firstPhone(service.telecom, ...locations.map((location) => location.telecom), organization?.telecom),
-      active: service.active,
-      specialties: (service.specialty ?? []).flatMap((concept) => (concept.coding ?? []).filter((coding) => coding.system === NUCC)),
+      active: typeof service.active === "boolean" ? service.active : undefined,
+      specialties: list(service.specialty).flatMap((concept) => list(concept.coding).filter((coding) => coding.system === NUCC)),
       partD: partDListing(service),
       networks,
       preferred: kinds.length === 0 ? undefined : kinds.some((kind) => kind.startsWith("preferred-")),
