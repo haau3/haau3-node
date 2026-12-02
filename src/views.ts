@@ -103,9 +103,9 @@ export type SearchScheduleWithIncludesParams = WithoutIncludes<QueryOf<"searchSc
 
 /**
  * What {@link Haau3.searchHealthcareServiceWithIncludes} takes: the HealthcareService search's
- * parameters, less its includes.
+ * parameters, less its includes and `_summary`, which the API does not combine with an include.
  */
-export type SearchHealthcareServiceWithIncludesParams = WithoutIncludes<QueryOf<"searchHealthcareService">>;
+export type SearchHealthcareServiceWithIncludesParams = Omit<WithoutIncludes<QueryOf<"searchHealthcareService">>, "_summary"> & { _summary?: never };
 
 /**
  * One Schedule of a search page with the resources the page holds for it, side by side, each as the
@@ -427,8 +427,8 @@ function reach<K extends "Organization" | "Location">(
     if (holdsAnywhere(page, reference, type)) {
       throw new Haau3Error(
         `A pharmacy in this page names ${named} the page holds, but not where FHIR's rules for a Bundle find it from the ` +
-          "reference: each entry needs its full URL, on the same base as the entry that names it, as the API serves them. " +
-          "resolve() follows the same rules.",
+          "reference: each entry needs its full URL, on the same base as the entry that names it, and the version a " +
+          "reference names, as the API serves them. resolve() follows the same rules.",
       );
     }
     if (run === undefined || !run.includes.includes(INCLUDE_OF[type])) {
