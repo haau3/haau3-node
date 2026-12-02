@@ -4,6 +4,7 @@ import { AuthError, ForbiddenError, Haau3, markAsTestData, NoAnswerError, Refuse
 import type { SearchInsurancePlanParams, SearchSlotParams } from "@haau3/sdk";
 import type { AppInfo, BatchResult, BodyOf, Environment, Haau3ErrorJSON, QueryOf, ResponseOf } from "@haau3/sdk";
 import { SPEC_VERSION, slotViews, type PatientType, type ScheduleView, type SearchSlotWithIncludesParams, type SlotView } from "@haau3/sdk";
+import { outcomes, pharmacyViews, type PartDListing, type PartDNetworkKind, type PharmacyView, type SearchHealthcareServiceWithIncludesParams } from "@haau3/sdk";
 
 const haau3 = new Haau3({ apiKey: "haau3_sk_example", timeout: 10_000, maxRetries: 0 });
 // A library built on the SDK names itself in the User-Agent; a version read from the environment may be unset.
@@ -81,6 +82,29 @@ export async function tour(): Promise<void> {
   // @ts-expect-error A patient type is one of HL7's four codes.
   const notACode: PatientType = "everyone";
   void [scheduleView, plainViews, accepts, notACode];
+  // A pharmacy search's page, as one row per pharmacy, and the page's own OperationOutcomes.
+  const pharmacyPage = await haau3.searchHealthcareServiceWithIncludes({ "service-category": "pharm", "location.address-postalcode": "33131" });
+  for (const row of haau3.pharmacyViews(pharmacyPage)) {
+    const npi: string | undefined = row.npi;
+    const address: fhir4.Address | undefined = row.address;
+    const listing: PartDListing | undefined = row.partD;
+    const kind: PartDNetworkKind | undefined = row.networks[0]?.kind;
+    const preferred: boolean | undefined = row.preferred;
+    const store: fhir4.Location | undefined = row.locations[0];
+    void [npi, address, listing, kind, preferred, store];
+  }
+  const plainPharmacies: PharmacyView[] = pharmacyViews(pharmacyPage);
+  const said: fhir4.OperationOutcome[] = outcomes(pharmacyPage);
+  const saidByClient: fhir4.OperationOutcome[] = haau3.outcomes(pharmacyPage);
+  // @ts-expect-error The helper sends the includes itself.
+  void haau3.searchHealthcareServiceWithIncludes({ _include: ["HealthcareService:organization"] });
+  const pharmacySearch: SearchHealthcareServiceWithIncludesParams = { "service-category": "pharm", "location.address-state": "FL" };
+  void haau3.searchHealthcareServiceWithIncludes(pharmacySearch);
+  // ...and the same value still suits the plain search.
+  void haau3.searchHealthcareService(pharmacySearch);
+  // @ts-expect-error A Part D network's kind is one of four.
+  const notAKind: PartDNetworkKind = "specialty";
+  void [plainPharmacies, said, saidByClient, notAKind];
   const lookup: fhir4.Parameters = await haau3.codeSystemLookup({ system: "http://loinc.org", code: "2345-7" });
   const counties: fhir4.Parameters = await haau3.listInsurancePlanCounties({ state: "NC" });
   const network: fhir4.Parameters = await haau3.checkInsurancePlanNetwork("H3359-038-000", { npi: ["1518929058"] });
