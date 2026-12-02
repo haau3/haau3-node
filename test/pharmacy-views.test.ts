@@ -240,6 +240,9 @@ describe("the networks that list it", () => {
         // Ids that only look like a Part D network's: a kind it does not have, a plan id of another shape.
         network("Organization/Organization-part-d-S5743-001-000-specialty"),
         network("Organization/Organization-part-d-S5743-1-0-retail"),
+        network("Organization/Organization-part-d-S5743-001-000-retailx"),
+        network("Organization/Organization-ea579d05-454e-4359-8751-900c940a599a", "Another name for it"),
+        network(`https://ehr.example/api/FHIR/R4/Organization/Organization-part-d-S5743-001-000-retail`),
       ],
     });
     expect(pharmacyViews(one(service))[0]!.networks).toEqual([
@@ -247,6 +250,8 @@ describe("the networks that list it", () => {
       { id: "Organization-ea579d05-454e-4359-8751-900c940a599a", name: "A directory network", plan: undefined, kind: undefined },
       { id: "Organization-part-d-S5743-001-000-specialty", name: undefined, plan: undefined, kind: undefined },
       { id: "Organization-part-d-S5743-1-0-retail", name: undefined, plan: undefined, kind: undefined },
+      { id: "Organization-part-d-S5743-001-000-retailx", name: undefined, plan: undefined, kind: undefined },
+      { id: "Organization-part-d-S5743-001-000-retail", name: undefined, plan: "S5743-001-000", kind: "retail" },
     ]);
   });
 
@@ -320,6 +325,17 @@ describe("what the page holds", () => {
     expect(directory[0]!.locations).toEqual([]);
     // A self link that is not a URL says nothing: today's rule.
     expect(() => pharmacyViews(missingStore("http://[not a url"))).toThrow(/names a Location/);
+    // Both includes asked for in one value, separated by a comma.
+    const commaJoined = pharmacyViews(missingStore(`${search}&_include=HealthcareService%3Aorganization%2CHealthcareService%3Alocation`));
+    expect(commaJoined[0]!.locations).toEqual([]);
+  });
+
+  it("names nothing for a blank reference, so a pharmacy whose reference is blank does not throw", () => {
+    for (const blank of ["", "   "]) {
+      const service = pharmacy("1000000001", { providedBy: { reference: blank } });
+      const [row] = pharmacyViews(page([service, "match"], [store("1000000001"), "include"]));
+      expect(row!.organization).toBeUndefined();
+    }
   });
 
   it("says so, rather than blaming the includes, when the page holds the record where FHIR's rules do not find it", () => {
@@ -331,6 +347,23 @@ describe("what the page holds", () => {
     const unaddressed = one(pharmacy("1000000001"));
     delete unaddressed.entry![0]!.fullUrl;
     expect(() => pharmacyViews(unaddressed)).toThrow(/names an Organization the page holds, but not where/);
+    // A version the page does not hold.
+    const versioned = one(pharmacy("1000000001", { providedBy: { reference: "Organization/Organization-1000000001/_history/2" } }), organization("1000000001", { meta: { versionId: "1" } }));
+    expect(() => pharmacyViews(versioned)).toThrow(/the page holds, but not where .* and the version a reference names/);
+    // An absolute reference on another server whose path holds a capitalised segment before the type.
+    const epicStyle = page(
+      [pharmacy("1000000001", { providedBy: { reference: "https://ehr.example/api/FHIR/R4/Organization/Organization-1000000001" } }), "match"],
+      [organization("1000000001"), "include"],
+      [store("1000000001"), "include"],
+    );
+    epicStyle.link = [{ relation: "self", url: `${BASE}/HealthcareService?service-category=pharm&_include=HealthcareService:organization&_include=HealthcareService:location` }];
+    expect(() => pharmacyViews(epicStyle)).toThrow(/names an Organization the page holds, but not where/);
+  });
+
+  it("blames the includes, not the addresses, when the page holds a resource of another type with the id a reference names", () => {
+    // The page holds a Location whose id is the one the Organization reference names.
+    const lookalike = page([pharmacy("1000000001"), "match"], [store("1000000001", { id: "Organization-1000000001" }), "include"]);
+    expect(() => pharmacyViews(lookalike)).toThrow(/names an Organization the page does not hold/);
   });
 
   it("leaves out a reference to another type the page does not hold, rather than throwing for the type it should be", () => {
@@ -341,6 +374,9 @@ describe("what the page holds", () => {
     const [row] = pharmacyViews(one(wrongType));
     expect(row!.organization).toBeUndefined();
     expect(row!.locations.map((l) => l.id)).toEqual(["Location-1000000001"]);
+    // An absolute reference to another type, on a server whose path holds a capitalised segment: left out.
+    const absoluteWrongType = pharmacy("1000000001", { providedBy: { reference: "https://ehr.example/api/FHIR/R4/Location/L9" } });
+    expect(pharmacyViews(page([absoluteWrongType, "match"], [store("1000000001"), "include"]))[0]!.organization).toBeUndefined();
     // A target whose type its address does not say is taken as the one it should be.
     const byUuid = pharmacy("1000000001", { providedBy: { reference: "urn:uuid:3f2504e0-4f89-11d3-9a0c-0305e82c3301" } });
     expect(() => pharmacyViews(page([byUuid, "match"], [store("1000000001"), "include"]))).toThrow(/names an Organization the page does not hold/);
@@ -567,6 +603,19 @@ describe("the search helper", () => {
       expect((error as Error).message).toBe("searchHealthcareServiceWithIncludes sends every include its search serves, so it takes no " + Object.keys(params)[0] + ": to send your own, call searchHealthcareService.");
     }
     expect(received).toHaveLength(0);
+  });
+
+  it("refuses _summary, which the API does not combine with an include, and sends nothing", async () => {
+    const { haau3, received } = client();
+    const error = await haau3.searchHealthcareServiceWithIncludes({ "service-category": "pharm", _summary: "count" } as never).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(Haau3Error);
+    expect((error as Error).message).toBe(
+      'searchHealthcareServiceWithIncludes sends includes, which the API does not combine with _summary: to count matches, call searchHealthcareService with _summary: "count".',
+    );
+    expect(received).toHaveLength(0);
+    // A _summary left undefined is none.
+    await haau3.searchHealthcareServiceWithIncludes({ "service-category": "pharm", _summary: undefined } as never);
+    expect(received).toHaveLength(1);
   });
 
   it("takes an include left undefined as none, as the search does", async () => {

@@ -102,6 +102,8 @@ export async function tour(): Promise<void> {
   void haau3.searchHealthcareServiceWithIncludes(pharmacySearch);
   // ...and the same value still suits the plain search.
   void haau3.searchHealthcareService(pharmacySearch);
+  // @ts-expect-error The API does not combine _summary with an include.
+  void haau3.searchHealthcareServiceWithIncludes({ "service-category": "pharm", _summary: "count" });
   // @ts-expect-error A Part D network's kind is one of four.
   const notAKind: PartDNetworkKind = "specialty";
   void [plainPharmacies, said, saidByClient, notAKind];
