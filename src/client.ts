@@ -2,7 +2,7 @@ import type { Bundle, Dosage, FhirResource, OperationOutcome, Parameters, Parame
 import { APIPromise, type WithResponse } from "./api-promise.js";
 import { batchBundle, readBatch, type BatchEntry, type BatchResults } from "./batch.js";
 import { matchesIn, nextCursor as nextCursorOf, outcomesIn, resolveIn, type ResolveOptions, type ResourceOf, type ResourceType } from "./bundles.js";
-import { NoAnswerError } from "./errors.js";
+import { Haau3Error, NoAnswerError } from "./errors.js";
 import { parameter as partNamed, parameters as partsNamed, reviewFlags as reviewOf, type DosageReview } from "./parameters.js";
 import {
   designations as designationsOf,
@@ -297,7 +297,9 @@ export class Haau3 extends Operations {
    * The API offers includes on a pharmacy search only, one that sends `service-category=pharm` or a
    * NUCC pharmacy `specialty`, and refuses them on the directory's own search with a 400. The types
    * take no `_include`, and one passed anyway is refused with a {@link Haau3Error}, sending nothing:
-   * to send your own, call {@link searchHealthcareService}.
+   * to send your own, call {@link searchHealthcareService}. Nor do they take `_summary`, which the
+   * API does not combine with an include: to count matches, call {@link searchHealthcareService} with
+   * `_summary: "count"`.
    */
   searchHealthcareServiceWithIncludes(
     params?: SearchHealthcareServiceWithIncludesParams,
@@ -305,6 +307,12 @@ export class Haau3 extends Operations {
   ): APIPromise<ResponseOf<"searchHealthcareService">> {
     try {
       refuseIncludes("searchHealthcareServiceWithIncludes", "searchHealthcareService", params);
+      if ((params as Record<string, unknown> | undefined)?._summary !== undefined) {
+        throw new Haau3Error(
+          "searchHealthcareServiceWithIncludes sends includes, which the API does not combine with _summary: to count " +
+            'matches, call searchHealthcareService with _summary: "count".',
+        );
+      }
     } catch (error) {
       return new APIPromise<ResponseOf<"searchHealthcareService">>(Promise.reject(error));
     }

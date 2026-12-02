@@ -595,7 +595,9 @@ gives it is read as absent, so one malformed record never fails a page.
 
 The helper takes `SearchHealthcareServiceWithIncludesParams`: every parameter
 `searchHealthcareService()` takes but `_include`, which its types refuse, and it sends nothing else.
-To send your own includes, call `searchHealthcareService()`. `pharmacyViews()` and `outcomes()` are
+To send your own includes, call `searchHealthcareService()`. Its types refuse `_summary` too, which the
+API does not combine with an include: to count matches, call `searchHealthcareService()` with
+`_summary: "count"`. `pharmacyViews()` and `outcomes()` are
 plain functions too, for a page read elsewhere.
 
 ## Reading a Parameters answer
