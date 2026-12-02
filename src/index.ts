@@ -27,7 +27,7 @@ export type {
 export type { BodyOf, HeaderOf, OperationId, QueryOf, ResponseOf } from "./operations.js";
 export type { RequestBundle, RequestBundleEntry, RequestParameter, RequestParameters, RequestResource } from "./request.js";
 export type { BatchEntry, BatchResult, BatchResults } from "./batch.js";
-export { nextCursor, type ResolveOptions, type ResourceOf, type ResourceType } from "./bundles.js";
+export { nextCursor, outcomesIn as outcomes, type ResolveOptions, type ResourceOf, type ResourceType } from "./bundles.js";
 export {
   NDC_SYSTEM,
   parameter,
@@ -54,10 +54,16 @@ export {
   type ValidationResult,
 } from "./terminology.js";
 export {
+  pharmacyViews,
   scheduleViews,
   slotViews,
+  type PartDListing,
+  type PartDNetworkKind,
   type PatientType,
+  type PharmacyNetwork,
+  type PharmacyView,
   type ScheduleView,
+  type SearchHealthcareServiceWithIncludesParams,
   type SearchScheduleWithIncludesParams,
   type SearchSlotWithIncludesParams,
   type SlotView,

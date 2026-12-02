@@ -1,4 +1,4 @@
-import type { Bundle, BundleEntry, FhirResource, Reference, Resource } from "fhir/r4.js";
+import type { Bundle, BundleEntry, FhirResource, OperationOutcome, Reference, Resource } from "fhir/r4.js";
 import { Haau3Error } from "./errors.js";
 
 /** Every R4 resource type, as `resourceType` names it. */
@@ -132,6 +132,13 @@ export function matchesIn<K extends ResourceType = ResourceType>(page: Bundle, t
     .filter(isMatch)
     .map((entry) => entry.resource)
     .filter((resource) => type === undefined || resource.resourceType === type) as ResourceOf<K>[];
+}
+
+/** A search page's own OperationOutcomes, each entry whose search mode is `outcome`; see {@link Haau3.outcomes}. */
+export function outcomesIn(page: Bundle): OperationOutcome[] {
+  return (page.entry ?? [])
+    .filter((entry) => entry.search?.mode === "outcome" && entry.resource?.resourceType === "OperationOutcome")
+    .map((entry) => entry.resource as OperationOutcome);
 }
 
 /**

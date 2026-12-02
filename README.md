@@ -390,8 +390,8 @@ for await (const resource of haau3.resources(first)) {
 ```
 
 It yields each entry whose search mode is `match`, or says none. A resource an `_include` or
-`_revinclude` brought, and a search's own `OperationOutcome`, are not among them; `pages()` gives
-every entry.
+`_revinclude` brought, and a search's own `OperationOutcome`, are not among them: `outcomes()` reads
+a page's `OperationOutcome`s (see "Pharmacies" below), and `pages()` gives every entry.
 
 `matches()` gives one page's matches of a type, typed, with no request, and `resolve()` finds the
 resource a reference names in that page, such as one an `_include` brought:
@@ -509,6 +509,84 @@ from now. To send your own includes, call `searchSlot()`. A page's `next` link i
 matched Schedule with its `locations`, `practitionerRoles`, `practitioners`, `healthcareServices`
 and `virtual`. `slotViews()` and `scheduleViews()` are plain functions too, for a page read
 elsewhere.
+
+## Pharmacies
+
+A pharmacy search answers a FHIR Bundle whose matches are `HealthcareService`s, one per pharmacy;
+each pharmacy's `Organization` (its NPI) and its store's `Location` (its address) come in the same
+Bundle when the search asks for them with `_include`. `searchHealthcareServiceWithIncludes()` sends
+both, and `pharmacyViews()` hands you one row per pharmacy: the values a list of pharmacies shows,
+what Medicare Part D says of it, and the FHIR resources the API served.
+
+```ts
+const page = await haau3.searchHealthcareServiceWithIncludes({
+  "service-category": "pharm",
+  "location.address-state": "FL",
+  "location.address-postalcode": "33131",
+  active: "true",
+});
+
+for (const pharmacy of haau3.pharmacyViews(page)) {
+  console.log(pharmacy.name, pharmacy.npi, pharmacy.address?.line?.join(", "), pharmacy.phone, pharmacy.partD?.listed);
+}
+```
+
+| Field | What it holds |
+|---|---|
+| `npi` | The NPI: the `Organization`'s identifier in `http://hl7.org/fhir/sid/us-npi`. |
+| `name` | The service's name, or else the Organization's. |
+| `address` | The store's address, a FHIR `Address`: the first of the service's Locations with one, or else the Organization's first. |
+| `phone` | The first phone number of the service, then of its Locations, then of its Organization. |
+| `active` | Whether the service is active, as it says. A pharmacy NPPES lists as deactivated is `false`; send `active: "true"` for active pharmacies only. |
+| `specialties` | The service's codes in NUCC's provider taxonomy (`http://nucc.org/provider-taxonomy`), each a `Coding`: its kinds of pharmacy. |
+| `partD` | What Medicare Part D says of it, from haau3's Part D Listing extension: `listed`, whether any Part D plan's pharmacy list names it; `asOf`, the month CMS's Part D file covers (`2026-11`); `contractYear`, the year that file's plans are for (`2027`). `undefined` means not known, never not listed. |
+| `networks` | The networks that list it, each once, from NDH's Network Reference extension: each one's `id`, its `name`, and for a Part D network its `plan` and `kind`. |
+| `preferred` | Whether the plan prefers it: `true` when one of its Part D networks is `preferred-retail` or `preferred-mail-order`, `false` when Part D networks are named and none is, and `undefined` when none is named. |
+| `service` | The matched `HealthcareService`. |
+| `organization` | The `Organization` that provides it. |
+| `locations` | Its `Location`s, the store, each once, in the order the service names them. |
+
+A Medicare Part D plan's pharmacies are a pharmacy search narrowed by one of the plan's networks.
+A plan names up to four, one for each kind of pharmacy CMS's Part D files flag, each with the id
+`Organization-part-d-{plan}-{kind}`: `retail`, `mail-order`, `preferred-retail` or
+`preferred-mail-order`. Each row's `networks` then names every one of that plan's networks that
+lists the pharmacy, so `preferred` says whether the plan prefers it:
+
+```ts
+const retail = await haau3.searchHealthcareServiceWithIncludes({
+  "service-category": "pharm",
+  network: "Organization-part-d-H2406-013-000-retail",
+  "location.address-postalcode": "33131",
+  active: "true",
+});
+
+for (const pharmacy of haau3.pharmacyViews(retail)) {
+  console.log(pharmacy.name, pharmacy.preferred ? "preferred" : "standard");
+}
+for (const outcome of haau3.outcomes(retail)) {
+  for (const issue of outcome.issue) console.log(issue.severity, issue.details?.text);
+}
+```
+
+`outcomes()` reads a search page's own `OperationOutcome`s, the entries whose search mode is
+`outcome`, which `matches()` and `pharmacyViews()` leave out. A pharmacy search answers one with
+severity `information` when the plan lists no pharmacy of the network's kind, beside no matches, and
+one with severity `warning` when the API could not read Medicare Part D's files: each row's `partD`
+is then `undefined`. Nothing is fetched and nothing is replaced in place.
+
+`pharmacyViews()` makes a row of every `HealthcareService` the page matched, and throws a
+`Haau3Error` in two cases. A pharmacy names an `Organization` or `Location` the page does not hold,
+which happens when the page was searched without its includes, so the message says to search with
+`searchHealthcareServiceWithIncludes()`. Or, as `resolve()` does, two entries could each be the one a
+reference names. A resource of another type than the reference's element allows is left out. A
+service that is not a pharmacy leaves out what the page does not hold: the API offers includes on a
+pharmacy search only, one that sends `service-category=pharm` or a NUCC pharmacy `specialty`, and
+answers `400` when the directory's own search asks for one.
+
+The helper takes `SearchHealthcareServiceWithIncludesParams`: every parameter
+`searchHealthcareService()` takes but `_include`, which its types refuse, and it sends nothing else.
+To send your own includes, call `searchHealthcareService()`. `pharmacyViews()` and `outcomes()` are
+plain functions too, for a page read elsewhere.
 
 ## Reading a Parameters answer
 
