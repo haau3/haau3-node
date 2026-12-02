@@ -153,6 +153,8 @@ describe("the plain values", () => {
     expect(pharmacyViews(noAddress)[0]!.address).toEqual(orgAddress);
     const emptyAddress = one(pharmacy("1000000001"), organization("1000000001", { address: [{}, orgAddress] }), store("1000000001", { address: {} }));
     expect(pharmacyViews(emptyAddress)[0]!.address).toEqual(orgAddress);
+    // Both have one: the store's.
+    expect(pharmacyViews(one(pharmacy("1000000001"), organization("1000000001", { address: [orgAddress] })))[0]!.address?.line).toEqual(["001 Main St"]);
     expect(pharmacyViews(one(pharmacy("1000000001"), organization("1000000001"), store("1000000001", { address: undefined })))[0]!.address).toBeUndefined();
   });
 
@@ -208,6 +210,16 @@ describe("what Medicare Part D says", () => {
       expect(pharmacyViews(one(pharmacy("1000000001", { extension: [bad] })))[0]!.partD).toBeUndefined();
     }
     expect(pharmacyViews(one(pharmacy("1000000001", { extension: [missing, listed(false)] })))[0]!.partD?.listed).toBe(false);
+    // Two whole listings: the first.
+    expect(pharmacyViews(one(pharmacy("1000000001", { extension: [listed(true), listed(false, "2026-12")] })))[0]!.partD).toEqual({ listed: true, asOf: "2026-11", contractYear: "2027" });
+    // A part repeated: the first of its url, so a first that is not usable leaves the listing unknown.
+    const listedTwice = listing([
+      { url: "listed", valueString: "true" },
+      { url: "listed", valueBoolean: true },
+      { url: "asOf", valueDate: "2026-11" },
+      { url: "contractYear", valueDate: "2027" },
+    ]);
+    expect(pharmacyViews(one(pharmacy("1000000001", { extension: [listedTwice] })))[0]!.partD).toBeUndefined();
   });
 
   it("reads the listing under its own URL only (control)", () => {
@@ -377,6 +389,9 @@ describe("what the page holds", () => {
     // An absolute reference to another type, on a server whose path holds a capitalised segment: left out.
     const absoluteWrongType = pharmacy("1000000001", { providedBy: { reference: "https://ehr.example/api/FHIR/R4/Location/L9" } });
     expect(pharmacyViews(page([absoluteWrongType, "match"], [store("1000000001"), "include"]))[0]!.organization).toBeUndefined();
+    // A type name with something before it is no type: taken as the one it should be.
+    const glued = pharmacy("1000000001", { providedBy: { reference: "https://example.org/fhir/xLocation/abc" } });
+    expect(() => pharmacyViews(page([glued, "match"], [store("1000000001"), "include"]))).toThrow(/names an Organization the page does not hold/);
     // A target whose type its address does not say is taken as the one it should be.
     const byUuid = pharmacy("1000000001", { providedBy: { reference: "urn:uuid:3f2504e0-4f89-11d3-9a0c-0305e82c3301" } });
     expect(() => pharmacyViews(page([byUuid, "match"], [store("1000000001"), "include"]))).toThrow(/names an Organization the page does not hold/);
