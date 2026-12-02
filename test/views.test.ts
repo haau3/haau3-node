@@ -162,6 +162,12 @@ describe("what a Schedule reaches", () => {
     expect(view!.practitioners.map((p) => p.id)).toEqual(["q", "p"]);
   });
 
+  it("reads an actor that is not a Reference object, such as a bare string, as naming nothing", () => {
+    const s = { ...schedule("s", "Location/a"), actor: [{ reference: "Location/a" }, "Location/b" as never, null as never] };
+    const [view] = scheduleViews(page([s], [location("a"), location("b")]));
+    expect(view!.locations.map((l) => l.id)).toEqual(["a"]);
+  });
+
   it("leaves out a resource the page does not hold, and asks the API for nothing", () => {
     const { fetch, received } = fakeFetch(() => fhirAnswer(EMPTY_SEARCH));
     const haau3 = new Haau3({ apiKey: KEY, fetch });

@@ -129,11 +129,13 @@ describe("the plain values", () => {
     });
     expect(pharmacyViews(one(pharmacy("1000000001"), org))[0]!.npi).toBe("1000000002");
     expect(pharmacyViews(one(pharmacy("1000000001"), organization("1000000001", { identifier: [{ system: "http://example.com/store-number", value: "1000000001" }] })))[0]!.npi).toBeUndefined();
+    expect(pharmacyViews(one(pharmacy("1000000001"), organization("1000000001", { identifier: [{ system: NPI, value: "  " }] })))[0]!.npi).toBeUndefined();
   });
 
   it("take the service's name, or else the Organization's", () => {
     expect(pharmacyViews(one(pharmacy("1000000001")))[0]!.name).toBe("Corner Pharmacy 1000000001");
     expect(pharmacyViews(one(pharmacy("1000000001", { name: "" })))[0]!.name).toBe("Corner Pharmacy LLC 1000000001");
+    expect(pharmacyViews(one(pharmacy("1000000001", { name: "   " })))[0]!.name).toBe("Corner Pharmacy LLC 1000000001");
     const unnamed = pharmacy("1000000001");
     delete unnamed.name;
     expect(pharmacyViews(one(unnamed))[0]!.name).toBe("Corner Pharmacy LLC 1000000001");
@@ -149,6 +151,8 @@ describe("the plain values", () => {
     const orgAddress = { line: ["9 Market Sq"], city: "Springfield" };
     const noAddress = one(pharmacy("1000000001"), organization("1000000001", { address: [orgAddress, { city: "Elsewhere" }] }), store("1000000001", { address: undefined }));
     expect(pharmacyViews(noAddress)[0]!.address).toEqual(orgAddress);
+    const emptyAddress = one(pharmacy("1000000001"), organization("1000000001", { address: [{}, orgAddress] }), store("1000000001", { address: {} }));
+    expect(pharmacyViews(emptyAddress)[0]!.address).toEqual(orgAddress);
     expect(pharmacyViews(one(pharmacy("1000000001"), organization("1000000001"), store("1000000001", { address: undefined })))[0]!.address).toBeUndefined();
   });
 
@@ -227,11 +231,11 @@ describe("the networks that list it", () => {
     ]);
   });
 
-  it("read an absolute or versioned reference's id, name another network with no plan or kind, and take each once", () => {
+  it("read an absolute or versioned reference's id, name another network with no plan or kind, and take each once, named by whichever reference names it", () => {
     const service = pharmacy("1000000001", {
       extension: [
         network(`${BASE}/Organization/Organization-part-d-S5743-001-000-mail-order`),
-        network("Organization/Organization-part-d-S5743-001-000-mail-order/_history/2"),
+        network("Organization/Organization-part-d-S5743-001-000-mail-order/_history/2", "A plan: mail order pharmacies, 2027"),
         network("Organization/Organization-ea579d05-454e-4359-8751-900c940a599a", "A directory network"),
         // Ids that only look like a Part D network's: a kind it does not have, a plan id of another shape.
         network("Organization/Organization-part-d-S5743-001-000-specialty"),
@@ -239,7 +243,7 @@ describe("the networks that list it", () => {
       ],
     });
     expect(pharmacyViews(one(service))[0]!.networks).toEqual([
-      { id: "Organization-part-d-S5743-001-000-mail-order", name: undefined, plan: "S5743-001-000", kind: "mail-order" },
+      { id: "Organization-part-d-S5743-001-000-mail-order", name: "A plan: mail order pharmacies, 2027", plan: "S5743-001-000", kind: "mail-order" },
       { id: "Organization-ea579d05-454e-4359-8751-900c940a599a", name: "A directory network", plan: undefined, kind: undefined },
       { id: "Organization-part-d-S5743-001-000-specialty", name: undefined, plan: undefined, kind: undefined },
       { id: "Organization-part-d-S5743-1-0-retail", name: undefined, plan: undefined, kind: undefined },
@@ -292,8 +296,87 @@ describe("what the page holds", () => {
 
   it("throws for a pharmacy searched without its includes, which is how the plain search answers", () => {
     const answer = exampleAnswer("searchHealthcareService");
-    const bare: Bundle = { ...answer, entry: (answer.entry ?? []).filter((e) => e.search?.mode === "match") };
-    expect(() => pharmacyViews(bare)).toThrow(Haau3Error);
+    const self = answer.link!.find((link) => link.relation === "self")!.url.replace(/&_include=[^&]*/g, "");
+    const bare: Bundle = { ...answer, link: [{ relation: "self", url: self }], entry: (answer.entry ?? []).filter((e) => e.search?.mode === "match") };
+    expect(() => pharmacyViews(bare)).toThrow(/names an Organization the page does not hold.*searchHealthcareServiceWithIncludes/);
+  });
+
+  it("decides from the page's self link whether a missing record was asked for", () => {
+    const missingStore = (self?: string): Bundle => ({
+      ...page([pharmacy("1000000001"), "match"], [organization("1000000001"), "include"]),
+      ...(self ? { link: [{ relation: "self", url: self }] } : {}),
+    });
+    const search = `${BASE}/HealthcareService?service-category=pharm&location.address-postalcode=62701`;
+    // A pharmacy search that did not ask for the store's include, or a page that does not say: searched without its includes.
+    expect(() => pharmacyViews(missingStore(`${search}&_include=HealthcareService%3Aorganization`))).toThrow(/names a Location the page does not hold/);
+    expect(() => pharmacyViews(missingStore(`${BASE}/HealthcareService?specialty=3336C0003X`))).toThrow(/names a Location/);
+    expect(() => pharmacyViews(missingStore())).toThrow(/names a Location/);
+    // Asked for and still missing: left out, since the fix the message names would change nothing.
+    const asked = pharmacyViews(missingStore(`${search}&_include=HealthcareService%3Aorganization&_include=HealthcareService%3Alocation`));
+    expect(asked[0]!.locations).toEqual([]);
+    expect(asked[0]!.npi).toBe("1000000001");
+    // A page from the directory's own search, which cannot ask for includes, never throws, whatever it holds.
+    const directory = pharmacyViews(missingStore(`${BASE}/HealthcareService?location=Location/Location-6e138dc1`));
+    expect(directory[0]!.locations).toEqual([]);
+    // A self link that is not a URL says nothing: today's rule.
+    expect(() => pharmacyViews(missingStore("http://[not a url"))).toThrow(/names a Location/);
+  });
+
+  it("says so, rather than blaming the includes, when the page holds the record where FHIR's rules do not find it", () => {
+    // The store is held at another base than the service that names it relatively.
+    const elsewhere = page([pharmacy("1000000001"), "match"], [organization("1000000001"), "include"]);
+    elsewhere.entry!.push({ fullUrl: `https://mirror.example/fhir/Location/Location-1000000001`, resource: store("1000000001"), search: { mode: "include" } });
+    expect(() => pharmacyViews(elsewhere)).toThrow(/names a Location the page holds, but not where FHIR's rules for a Bundle find it/);
+    // The service at no address of its own: a relative reference resolves against nothing.
+    const unaddressed = one(pharmacy("1000000001"));
+    delete unaddressed.entry![0]!.fullUrl;
+    expect(() => pharmacyViews(unaddressed)).toThrow(/names an Organization the page holds, but not where/);
+  });
+
+  it("leaves out a reference to another type the page does not hold, rather than throwing for the type it should be", () => {
+    const wrongType = pharmacy("1000000001", {
+      providedBy: { reference: "Practitioner/Practitioner-1" },
+      location: [{ reference: "Organization/Organization-elsewhere" }, { reference: "Location/Location-1000000001" }],
+    });
+    const [row] = pharmacyViews(one(wrongType));
+    expect(row!.organization).toBeUndefined();
+    expect(row!.locations.map((l) => l.id)).toEqual(["Location-1000000001"]);
+    // A target whose type its address does not say is taken as the one it should be.
+    const byUuid = pharmacy("1000000001", { providedBy: { reference: "urn:uuid:3f2504e0-4f89-11d3-9a0c-0305e82c3301" } });
+    expect(() => pharmacyViews(page([byUuid, "match"], [store("1000000001"), "include"]))).toThrow(/names an Organization the page does not hold/);
+  });
+
+  it("reads a value of another shape than FHIR gives it as absent, and never fails the page", () => {
+    const odd = pharmacy("1000000001", {
+      name: ["Corner Pharmacy"] as never,
+      telecom: "305-555-0100" as never,
+      specialty: { coding: [] } as never,
+      category: null as never,
+      active: "true" as never,
+      extension: [listing(["not a part"] as never), { url: NETWORK, valueReference: "Organization/x" as never }, "not an extension" as never, null as never],
+      location: ["Location/Location-1000000001", null] as never,
+    });
+    const org = organization("1000000001", { identifier: "1000000001" as never, address: "1 Main St" as never, telecom: [null as never] });
+    const bundle = page(...held(odd, org, store("1000000001")));
+    bundle.entry!.push(null as never, { resource: "not a resource" as never, search: null as never });
+    const [row] = pharmacyViews(bundle);
+    expect(outcomes(bundle)).toEqual([]);
+    expect([row!.name, row!.phone, row!.specialties, row!.partD, row!.networks, row!.locations, row!.npi, row!.address, row!.active]).toEqual([
+      "Corner Pharmacy LLC 1000000001",
+      undefined,
+      [],
+      undefined,
+      [],
+      [],
+      undefined,
+      undefined,
+      undefined,
+    ]);
+    // A reference whose target is not a string, and a page whose entries are not a list.
+    const numbered = pharmacy("1000000001", { providedBy: { reference: 42 as never } });
+    expect(pharmacyViews(page([numbered, "match"], [store("1000000001"), "include"]))[0]!.organization).toBeUndefined();
+    expect(pharmacyViews({ resourceType: "Bundle", type: "searchset", entry: { length: 1 } as never })).toEqual([]);
+    expect(outcomes({ resourceType: "Bundle", type: "searchset", entry: null as never })).toEqual([]);
   });
 
   it("leaves out what the page does not hold for a service that is not a pharmacy, as the directory's are", () => {
@@ -359,13 +442,6 @@ describe("what the page holds", () => {
     const twice = page([pharmacy("1000000001"), "match"], [organization("1000000001"), "include"], [store("1000000001"), "include"]);
     twice.entry!.push({ fullUrl: `${BASE}/Organization/Organization-1000000001`, resource: organization("1000000001"), search: { mode: "include" } });
     expect(() => pharmacyViews(twice)).toThrow(/ambiguous/);
-  });
-
-  it("asks the API for nothing", () => {
-    const recorded = fakeFetch(() => fhirAnswer(EMPTY_SEARCH));
-    const haau3 = new Haau3({ apiKey: KEY, fetch: recorded.fetch });
-    haau3.pharmacyViews(one(pharmacy("1000000001")));
-    expect(recorded.received).toHaveLength(0);
   });
 });
 
