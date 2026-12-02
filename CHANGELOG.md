@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.5.5](https://github.com/haau3/haau3-node/compare/v0.5.4...v0.5.5) (2026-12-02)
+
+
+### Features
+
+* pharmacy views, a HealthcareService search helper that sends both includes, and outcomes() ([#114](https://github.com/haau3/haau3-node/issues/114)) ([ff957b4](https://github.com/haau3/haau3-node/commit/ff957b4f900d2340a4fe519dc98055e496fea5c6))
+
+
+### Bug Fixes
+
+* the API's spec at 1.0.0-preview.45 ([#112](https://github.com/haau3/haau3-node/issues/112)) ([e876907](https://github.com/haau3/haau3-node/commit/e876907fbbe667a9c7faf04224a8e8f61627ad7e))
+* the HealthcareService search helper refuses _summary, which the API does not combine with an include ([#115](https://github.com/haau3/haau3-node/issues/115)) ([20f4407](https://github.com/haau3/haau3-node/commit/20f44070942649bd29f58c17bada0765164351c0))
+
 ## [0.5.4](https://github.com/haau3/haau3-node/compare/v0.5.3...v0.5.4) (2026-11-30)
 
 
