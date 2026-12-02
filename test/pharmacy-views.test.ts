@@ -351,13 +351,13 @@ describe("what the page holds", () => {
     const versioned = one(pharmacy("1000000001", { providedBy: { reference: "Organization/Organization-1000000001/_history/2" } }), organization("1000000001", { meta: { versionId: "1" } }));
     expect(() => pharmacyViews(versioned)).toThrow(/the page holds, but not where .* and the version a reference names/);
     // An absolute reference on another server whose path holds a capitalised segment before the type.
-    const epicStyle = page(
+    const deepBase = page(
       [pharmacy("1000000001", { providedBy: { reference: "https://ehr.example/api/FHIR/R4/Organization/Organization-1000000001" } }), "match"],
       [organization("1000000001"), "include"],
       [store("1000000001"), "include"],
     );
-    epicStyle.link = [{ relation: "self", url: `${BASE}/HealthcareService?service-category=pharm&_include=HealthcareService:organization&_include=HealthcareService:location` }];
-    expect(() => pharmacyViews(epicStyle)).toThrow(/names an Organization the page holds, but not where/);
+    deepBase.link = [{ relation: "self", url: `${BASE}/HealthcareService?service-category=pharm&_include=HealthcareService:organization&_include=HealthcareService:location` }];
+    expect(() => pharmacyViews(deepBase)).toThrow(/names an Organization the page holds, but not where/);
   });
 
   it("blames the includes, not the addresses, when the page holds a resource of another type with the id a reference names", () => {
