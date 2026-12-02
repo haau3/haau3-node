@@ -1,4 +1,4 @@
-import type { Bundle, BundleEntry, FhirResource, Reference, Resource } from "fhir/r4.js";
+import type { Bundle, BundleEntry, FhirResource, OperationOutcome, Reference, Resource } from "fhir/r4.js";
 import { Haau3Error } from "./errors.js";
 
 /** Every R4 resource type, as `resourceType` names it. */
@@ -42,7 +42,9 @@ function restful(url: string | undefined): Address | undefined {
 
 /** Each entry that holds a resource; a deleted entry in a history holds none, and names nothing. */
 function held(bundle: Bundle): (BundleEntry & { resource: Resource })[] {
-  return (bundle.entry ?? []).filter((entry): entry is BundleEntry & { resource: Resource } => entry.resource !== undefined);
+  return (Array.isArray(bundle.entry) ? bundle.entry : []).filter(
+    (entry): entry is BundleEntry & { resource: Resource } => typeof entry?.resource === "object" && entry.resource !== null,
+  );
 }
 
 /** The one of `found`, or undefined for none; two is a Bundle that does not say which it means. */
@@ -76,8 +78,9 @@ export function resolveIn<K extends ResourceType = ResourceType>(
 ): ResourceOf<K> | undefined {
   const { type, from } = options;
   const target = typeof reference === "string" ? reference : reference?.reference;
-  // A reference by identifier alone names no entry; FHIR leaves finding one to the reader.
-  if (!target) return undefined;
+  // A reference by identifier alone names no entry; FHIR leaves finding one to the reader. A target
+  // that is not a string is no reference FHIR defines.
+  if (typeof target !== "string" || target === "") return undefined;
 
   let found: Resource | undefined;
   if (target.startsWith("#")) {
@@ -128,10 +131,17 @@ export function isMatch(entry: BundleEntry): entry is BundleEntry & { resource: 
 
 /** One page's matches, of a type when one is given; see {@link Haau3.matches}. */
 export function matchesIn<K extends ResourceType = ResourceType>(page: Bundle, type?: K): ResourceOf<K>[] {
-  return (page.entry ?? [])
-    .filter(isMatch)
+  return (Array.isArray(page.entry) ? page.entry : [])
+    .filter((entry) => typeof entry === "object" && entry !== null && isMatch(entry))
     .map((entry) => entry.resource)
     .filter((resource) => type === undefined || resource.resourceType === type) as ResourceOf<K>[];
+}
+
+/** A search page's own OperationOutcomes, each entry whose search mode is `outcome`; see {@link Haau3.outcomes}. */
+export function outcomesIn(page: Bundle): OperationOutcome[] {
+  return (Array.isArray(page.entry) ? page.entry : [])
+    .filter((entry) => entry?.search?.mode === "outcome" && entry.resource?.resourceType === "OperationOutcome")
+    .map((entry) => entry.resource as OperationOutcome);
 }
 
 /**

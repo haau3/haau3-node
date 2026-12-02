@@ -1,7 +1,7 @@
-import type { Bundle, Dosage, FhirResource, Parameters, ParametersParameter, Reference } from "fhir/r4.js";
+import type { Bundle, Dosage, FhirResource, OperationOutcome, Parameters, ParametersParameter, Reference } from "fhir/r4.js";
 import { APIPromise, type WithResponse } from "./api-promise.js";
 import { batchBundle, readBatch, type BatchEntry, type BatchResults } from "./batch.js";
-import { matchesIn, nextCursor as nextCursorOf, resolveIn, type ResolveOptions, type ResourceOf, type ResourceType } from "./bundles.js";
+import { matchesIn, nextCursor as nextCursorOf, outcomesIn, resolveIn, type ResolveOptions, type ResourceOf, type ResourceType } from "./bundles.js";
 import { NoAnswerError } from "./errors.js";
 import { parameter as partNamed, parameters as partsNamed, reviewFlags as reviewOf, type DosageReview } from "./parameters.js";
 import {
@@ -18,12 +18,16 @@ import { Operations } from "./generated/methods.js";
 import type { QueryOf, ResponseOf } from "./operations.js";
 import type { ClientOptions, RequestOptions } from "./transport.js";
 import {
+  HEALTHCARE_SERVICE_INCLUDES,
+  pharmacyViews as pharmacyViewsOf,
   SCHEDULE_INCLUDES,
   scheduleViews as scheduleViewsOf,
   SLOT_INCLUDES,
   slotViews as slotViewsOf,
   refuseIncludes,
+  type PharmacyView,
   type ScheduleView,
+  type SearchHealthcareServiceWithIncludesParams,
   type SearchScheduleWithIncludesParams,
   type SearchSlotWithIncludesParams,
   type SlotView,
@@ -113,7 +117,8 @@ export class Haau3 extends Operations {
   /**
    * Every resource a FHIR search found, across every page, in order: each entry whose search mode
    * is `match`, or says none. A resource an `_include` or `_revinclude` brought, and a search's own
-   * OperationOutcome, are not among them; {@link pages} gives every entry.
+   * OperationOutcome, are not among them: {@link outcomes} reads a page's OperationOutcomes, and
+   * {@link pages} gives every entry.
    *
    * Each is typed as FHIR R4's union of resources, so checking `resourceType` narrows it. Each page
    * is checked to be a Bundle; the resources in it are not checked one by one.
@@ -183,6 +188,30 @@ export class Haau3 extends Operations {
   }
 
   /**
+   * A search page's own OperationOutcomes, with no request: each entry whose search mode is
+   * `outcome`, the way a FHIR search says something about the search itself rather than a match.
+   * Empty when there is none. {@link matches} and {@link resources} never include them. The plain
+   * function `outcomes()` does the same with no client.
+   *
+   * ```ts
+   * const page = await haau3.searchHealthcareServiceWithIncludes({
+   *   "service-category": "pharm",
+   *   network: "Organization-part-d-H2406-013-000-mail-order",
+   * });
+   * for (const outcome of haau3.outcomes(page)) {
+   *   for (const issue of outcome.issue) console.log(issue.severity, issue.diagnostics ?? issue.details?.text);
+   * }
+   * ```
+   *
+   * A pharmacy search answers one when a Part D plan lists no pharmacy of the network's kind
+   * (`information`, with no matches), and when the API could not read Medicare Part D's files
+   * (`warning`, and no pharmacy carries its Part D listing).
+   */
+  outcomes(page: Bundle): OperationOutcome[] {
+    return outcomesIn(page);
+  }
+
+  /**
    * The Slot search, with every include it serves sent for you, so each Slot's Schedule, the
    * Locations and provider the Schedule names, the Practitioner behind a role and the Location
    * behind a HealthcareService come in the same Bundle: `_include=Slot:schedule`, then
@@ -249,6 +278,41 @@ export class Haau3 extends Operations {
   }
 
   /**
+   * The HealthcareService search, with both includes a pharmacy search serves sent for you, so each
+   * pharmacy's Organization (its NPI) and its store's Location (its address) come in the same Bundle:
+   * `_include=HealthcareService:organization` and `_include=HealthcareService:location`. Takes every
+   * other parameter of {@link searchHealthcareService} and sends nothing else. {@link pharmacyViews}
+   * reads the page; {@link pages} follows its `next` link.
+   *
+   * ```ts
+   * const page = await haau3.searchHealthcareServiceWithIncludes({
+   *   "service-category": "pharm",
+   *   "location.address-state": "FL",
+   *   "location.address-postalcode": "33131",
+   *   active: "true",
+   * });
+   * for (const pharmacy of haau3.pharmacyViews(page)) console.log(pharmacy.name, pharmacy.npi, pharmacy.phone);
+   * ```
+   *
+   * The API offers includes on a pharmacy search only, one that sends `service-category=pharm` or a
+   * NUCC pharmacy `specialty`, and refuses them on the directory's own search with a 400. The types
+   * take no `_include`, and one passed anyway is refused with a {@link Haau3Error}, sending nothing:
+   * to send your own, call {@link searchHealthcareService}.
+   */
+  searchHealthcareServiceWithIncludes(
+    params?: SearchHealthcareServiceWithIncludesParams,
+    options?: RequestOptions,
+  ): APIPromise<ResponseOf<"searchHealthcareService">> {
+    try {
+      refuseIncludes("searchHealthcareServiceWithIncludes", "searchHealthcareService", params);
+    } catch (error) {
+      return new APIPromise<ResponseOf<"searchHealthcareService">>(Promise.reject(error));
+    }
+    const query: QueryOf<"searchHealthcareService"> = { ...params, _include: [...HEALTHCARE_SERVICE_INCLUDES._include] };
+    return this.searchHealthcareService(query, options);
+  }
+
+  /**
    * Each Slot a search page matched, with no request, as a {@link SlotView}: the Slot, its Schedule,
    * the Locations the Schedule reaches, its PractitionerRoles, Practitioners and HealthcareServices,
    * each the FHIR resource the page holds, and the Slot's booking link, booking phone and patient
@@ -284,6 +348,38 @@ export class Haau3 extends Operations {
    */
   scheduleViews(page: Bundle): ScheduleView[] {
     return scheduleViewsOf(page);
+  }
+
+  /**
+   * Each HealthcareService a search page matched, with no request, as a {@link PharmacyView}: one
+   * row per pharmacy, with its NPI, name, address, phone, whether it is active and its NUCC codes,
+   * read from the service and the Organization and store the page holds for it; what Medicare
+   * Part D says of it, from haau3's Part D Listing extension; the networks that list it, from NDH's
+   * Network Reference extension, and whether the plan prefers it; and the three FHIR resources as
+   * the API served them. Nothing is replaced in place. The plain function `pharmacyViews()` does the
+   * same with no client.
+   *
+   * ```ts
+   * const page = await haau3.searchHealthcareServiceWithIncludes({
+   *   "service-category": "pharm",
+   *   network: "Organization-part-d-H2406-013-000-retail",
+   *   "location.address-postalcode": "33131",
+   *   active: "true",
+   * });
+   * for (const pharmacy of haau3.pharmacyViews(page)) {
+   *   console.log(pharmacy.name, pharmacy.address?.line?.join(", "), pharmacy.preferred ? "preferred" : "");
+   * }
+   * ```
+   *
+   * A pharmacy names its Organization and store, so a pharmacy search's page missing either, from a
+   * search that did not ask for its include, was searched without its includes, and that throws a
+   * {@link Haau3Error} naming the fix; the page's self link says what was asked. A page from any other
+   * search, and a service that is not a pharmacy, leave out what the page does not hold, and nothing
+   * is fetched for it. A missing `partD` means not known, never not listed: {@link outcomes} says
+   * why. Paging: call it on each page {@link pages} gives.
+   */
+  pharmacyViews(page: Bundle): PharmacyView[] {
+    return pharmacyViewsOf(page);
   }
 
   /**

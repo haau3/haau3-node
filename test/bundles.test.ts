@@ -153,6 +153,10 @@ describe("resolve()", () => {
     expect(haau3.resolve(page as never, null)).toBeUndefined();
     expect(haau3.resolve(page as never, { identifier: { system: "http://hl7.org/fhir/sid/us-npi", value: "1234567893" } })).toBeUndefined();
     expect(haau3.resolve(page as never, "not a reference")).toBeUndefined();
+    // A target that is not a string, which FHIR's JSON never sends, and a page whose entries are malformed.
+    expect(haau3.resolve(page as never, { reference: 42 as never })).toBeUndefined();
+    const malformed = { ...page, entry: [null, { resource: "not a resource" }, ...page.entry] };
+    expect(haau3.resolve(malformed as never, `Organization/${organization.id}`)).toEqual(organization);
   });
 
   it("never names the reference in an error, so a message is safe to log", () => {
