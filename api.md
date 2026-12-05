@@ -2,7 +2,7 @@
 
 # API reference
 
-Every operation of the haau3 platform API (`1.0.0-preview.45`) is a method on `Haau3`, named by its
+Every operation of the haau3 platform API (`1.0.0-preview.49`) is a method on `Haau3`, named by its
 operationId. Each links to its page on docs.haau3.com, which shows its parameters and an example
 exchange. `params` is the query parameters as one object, `body` the request body, and every method
 takes the per-call options (`{ timeout, maxRetries, signal, correlationId, headers, fetchOptions }`) as its last
@@ -13,8 +13,8 @@ An operation that declares a header takes it as one more option, named from the 
 before sending: `processMessage` takes `payerAuthorization`, sent as `Payer-Authorization`; `sandboxProcessMessage` takes `payerAuthorization`, sent as `Payer-Authorization`.
 
 `batch()` sends several of these as one request, each with its own answer or error. It takes
-every operation on the FHIR base except `fhirBatch`, `processMessage` and `reconcileMedications`: 34 of the
-39. See the README's "Several requests in one".
+every operation on the FHIR base except `fhirBatch`, `processMessage` and `reconcileMedications`: 38 of the
+43. See the README's "Several requests in one".
 
 ## FHIR base
 
@@ -83,7 +83,7 @@ FHIR Questionnaire, served as its source publishes it. This service holds copies
 
 ## Medical Benefits
 
-FHIR InsurancePlan: what a Medicare Advantage or ACA Marketplace plan covers and what a member pays, read from the files CMS publishes. Every plan names the CMS release it was read from. Read a plan by its id, or search by identifier, name, state or county, and check whether the CMS National Provider Directory lists providers in a plan's network.
+FHIR InsurancePlan: what a Medicare Advantage or ACA Marketplace plan covers and what a member pays, read from the files CMS publishes. Every plan names the CMS release it was read from. Read a plan by its id, or search by identifier, name, state or county, and check whether the CMS National Provider Directory lists providers in a plan's network. A Medicare Part D formulary and a Part D plan's drug plan are InsurancePlans too, read on the same path by their own forms of id, and counted as Pharmacy Benefits.
 
 | Method | Request | What it does |
 |---|---|---|
@@ -94,11 +94,15 @@ FHIR InsurancePlan: what a Medicare Advantage or ACA Marketplace plan covers and
 
 ## Pharmacy Benefits
 
-The CARIN Consumer Real-Time Pharmacy Benefit Check as FHIR messaging: what a medication would cost a member under their coverage, or its price at pharmacies near a ZIP code, in real time, from the sources this service connects to. A member's request receives patient data, so send it only under an executed agreement.
+The CARIN Consumer Real-Time Pharmacy Benefit Check as FHIR messaging: what a medication would cost a member under their coverage, or its price at pharmacies near a ZIP code, in real time, from the sources this service connects to. A member's request receives patient data, so send it only under an executed agreement. And Medicare Part D from CMS's monthly file, in the shape of HL7's Da Vinci US Drug Formulary guide: which drugs each formulary lists, at which tier and with which limits, and each plan's drug plan, with what each tier costs.
 
 | Method | Request | What it does |
 |---|---|---|
 | [`processMessage(body)`](https://docs.haau3.com/api-reference/pharmacy-benefits/check-what-a-medication-costs-pharmacy-benefit-check) | `POST /v1/fhir/r4/$process-message` | Check what a medication costs (pharmacy benefit check) |
+| [`searchBasic(params?)`](https://docs.haau3.com/api-reference/pharmacy-benefits/find-drugs-on-a-part-d-formulary) | `GET /v1/fhir/r4/Basic` | Find drugs on a Part D formulary |
+| [`readBasic(id)`](https://docs.haau3.com/api-reference/pharmacy-benefits/read-a-drug-on-a-part-d-formulary) | `GET /v1/fhir/r4/Basic/{id}` | Read a drug on a Part D formulary |
+| [`searchMedicationKnowledge(params?)`](https://docs.haau3.com/api-reference/pharmacy-benefits/find-drugs-any-part-d-formulary-lists) | `GET /v1/fhir/r4/MedicationKnowledge` | Find drugs any Part D formulary lists |
+| [`readMedicationKnowledge(id)`](https://docs.haau3.com/api-reference/pharmacy-benefits/read-a-drug-a-part-d-formulary-lists) | `GET /v1/fhir/r4/MedicationKnowledge/{id}` | Read a drug a Part D formulary lists |
 
 ## MedList
 
