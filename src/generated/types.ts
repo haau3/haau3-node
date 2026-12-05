@@ -14,6 +14,8 @@ export type CodeSystemValidateCodeParams = QueryOf<"codeSystemValidateCode">;
 export type FhirMetadataParams = QueryOf<"fhirMetadata">;
 /** The query parameters of `listInsurancePlanCounties`. */
 export type ListInsurancePlanCountiesParams = QueryOf<"listInsurancePlanCounties">;
+/** The query parameters of `searchBasic`. */
+export type SearchBasicParams = QueryOf<"searchBasic">;
 /** The query parameters of `searchEndpoint`. */
 export type SearchEndpointParams = QueryOf<"searchEndpoint">;
 /** The query parameters of `searchHealthcareService`. */
@@ -22,6 +24,8 @@ export type SearchHealthcareServiceParams = QueryOf<"searchHealthcareService">;
 export type SearchInsurancePlanParams = QueryOf<"searchInsurancePlan">;
 /** The query parameters of `searchLocation`. */
 export type SearchLocationParams = QueryOf<"searchLocation">;
+/** The query parameters of `searchMedicationKnowledge`. */
+export type SearchMedicationKnowledgeParams = QueryOf<"searchMedicationKnowledge">;
 /** The query parameters of `searchOrganization`. */
 export type SearchOrganizationParams = QueryOf<"searchOrganization">;
 /** The query parameters of `searchOrganizationAffiliation`. */
