@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.6](https://github.com/haau3/haau3-node/compare/v0.5.5...v0.5.6) (2026-12-08)
+
+
+### Features
+
+* the API's spec at 1.0.0-preview.49 ([#116](https://github.com/haau3/haau3-node/issues/116)) ([c775529](https://github.com/haau3/haau3-node/commit/c77552928c9af9c3f02683b9163b13ceb5d41420))
+
 ## [0.5.5](https://github.com/haau3/haau3-node/compare/v0.5.4...v0.5.5) (2026-12-02)
 
 
