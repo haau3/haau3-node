@@ -2,7 +2,7 @@
   "overlay": "1.2.0",
   "info": {
     "title": "TypeScript samples for every operation of the haau3 platform API",
-    "version": "1.0.0-preview.45"
+    "version": "1.0.0-preview.49"
   },
   "extends": "https://api.haau3.com/openapi.json",
   "actions": [
@@ -422,6 +422,54 @@
             "lang": "typescript",
             "label": "TypeScript",
             "source": "import { readFile } from \"node:fs/promises\";\nimport { Haau3, type fhir4 } from \"@haau3/sdk\";\n\nconst haau3 = new Haau3(); // reads HAAU3_API_KEY\n// request.json holds a pharmacy benefit check without patient details, as a Bundle.\nconst body: fhir4.Bundle = JSON.parse(await readFile(\"request.json\", \"utf8\"));\nconst bundle = await haau3.processMessage(body);\nconsole.log(bundle.entry?.length ?? 0);\n"
+          }
+        ]
+      }
+    },
+    {
+      "target": "$.paths['/v1/fhir/r4/Basic'].get",
+      "update": {
+        "x-codeSamples": [
+          {
+            "lang": "typescript",
+            "label": "TypeScript",
+            "source": "import { Haau3 } from \"@haau3/sdk\";\n\nconst haau3 = new Haau3(); // reads HAAU3_API_KEY\nconst bundle = await haau3.searchBasic({\n  formulary: \"InsurancePlan/Formulary-00027002\",\n  subject: \"MedicationKnowledge/FormularyDrug-311354\",\n  _include: [\"Basic:formulary\", \"Basic:subject\"],\n});\nconsole.log(bundle.entry?.length ?? 0);\n"
+          }
+        ]
+      }
+    },
+    {
+      "target": "$.paths['/v1/fhir/r4/Basic/{id}'].get",
+      "update": {
+        "x-codeSamples": [
+          {
+            "lang": "typescript",
+            "label": "TypeScript",
+            "source": "import { Haau3 } from \"@haau3/sdk\";\n\nconst haau3 = new Haau3(); // reads HAAU3_API_KEY\nconst basic = await haau3.readBasic(\"FormularyItem-00027002-311354\");\nconsole.log(basic.id);\n"
+          }
+        ]
+      }
+    },
+    {
+      "target": "$.paths['/v1/fhir/r4/MedicationKnowledge'].get",
+      "update": {
+        "x-codeSamples": [
+          {
+            "lang": "typescript",
+            "label": "TypeScript",
+            "source": "import { Haau3 } from \"@haau3/sdk\";\n\nconst haau3 = new Haau3(); // reads HAAU3_API_KEY\nconst bundle = await haau3.searchMedicationKnowledge({ code: \"311354\" });\nconsole.log(bundle.entry?.length ?? 0);\n"
+          }
+        ]
+      }
+    },
+    {
+      "target": "$.paths['/v1/fhir/r4/MedicationKnowledge/{id}'].get",
+      "update": {
+        "x-codeSamples": [
+          {
+            "lang": "typescript",
+            "label": "TypeScript",
+            "source": "import { Haau3 } from \"@haau3/sdk\";\n\nconst haau3 = new Haau3(); // reads HAAU3_API_KEY\nconst medicationKnowledge = await haau3.readMedicationKnowledge(\"FormularyDrug-311354\");\nconsole.log(medicationKnowledge.id);\n"
           }
         ]
       }

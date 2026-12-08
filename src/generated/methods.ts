@@ -13,10 +13,12 @@ import type {
   ListInsurancePlanCountiesParams,
   ProcessMessageOptions,
   SandboxProcessMessageOptions,
+  SearchBasicParams,
   SearchEndpointParams,
   SearchHealthcareServiceParams,
   SearchInsurancePlanParams,
   SearchLocationParams,
+  SearchMedicationKnowledgeParams,
   SearchOrganizationParams,
   SearchOrganizationAffiliationParams,
   SearchPractitionerParams,
@@ -130,6 +132,17 @@ export abstract class Operations extends Transport {
   }
 
   /**
+   * Read a drug on a Part D formulary
+   *
+   * Read one item of a Medicare Part D formulary by its id, `FormularyItem-` followed by CMS's formulary id and the drug's RxNorm code: `FormularyItem-00027002-311354`. So a caller holding a formulary and an RxNorm code reads the item with no search. A drug not on the formulary answers `404`, saying so with the month of CMS's file.
+   *
+   * `GET /v1/fhir/r4/Basic/{id}`
+   */
+  readBasic(id: string, options?: RequestOptions): APIPromise<ResponseOf<"readBasic">> {
+    return this.operation<ResponseOf<"readBasic">>({ method: "GET", path: "/v1/fhir/r4/Basic/{id}", pathParams: { id }, expects: ["Basic"] }, options);
+  }
+
+  /**
    * Read an Endpoint
    *
    * Read one endpoint by id, as returned by a search on this service.
@@ -156,7 +169,11 @@ export abstract class Operations extends Transport {
   /**
    * Read a plan
    *
-   * Read one plan by its id. A Medicare Advantage plan's id is CMS's plan id with the segment in three digits (`H2406-013-000`); a Marketplace plan's is its HIOS plan id with the variant (`19898FL0340001-01`). The plan conforms to the haau3 Medical Benefits profile and to the SBC InsurancePlan profile of the CARIN Digital Insurance Card guide, 2.0.0-ballot, and names the CMS release it was read from.
+   * Read one plan by its id. A Medicare Advantage plan's id is CMS's plan id with the segment in three digits (`H2406-013-000`); a Marketplace plan's is its HIOS plan id with the variant (`19898FL0340001-01`). The plan conforms to the haau3 Medical Benefits profile and to the SBC InsurancePlan profile of the CARIN Digital Insurance Card guide, 2.0.0-ballot, and names the CMS release it was read from. A Medicare Advantage plan with Part D names its Part D formulary on its coverage, in Da Vinci's FormularyReference extension; when the formulary could not be read, the plan is answered without it and tagged `SUBSETTED`.
+   *
+   * A Medicare Part D formulary is read here too, by its id: `Formulary-00027002`, as the Formulary of HL7's Da Vinci US Drug Formulary guide, 2.1.0, from CMS's monthly file. A formulary read is counted as Pharmacy Benefits.
+   *
+   * So is a Medicare Part D plan's drug plan, by the plan's id after `DrugPlan-`: `DrugPlan-H2406-013-000`. It is an InsurancePlan of its own, beside the plan's medical one, as the PayerInsurancePlan of the same Da Vinci guide: the plan's formulary, its pharmacy networks, its deductible, and what each tier costs for each way to fill a prescription, from CMS's monthly file. The costs are those of the initial coverage phase for a person with no subsidy, each a copay in dollars or a coinsurance in percent, with a qualifier saying whether the plan's deductible comes first; they may not be what a member pays at the pharmacy. A way to fill the guide's codes do not name, a two-month supply or a pharmacy the plan lists as preferred, carries one of eight interim codes (`https://fhir.haau3.com/platform/CodeSystem/part-d-pharmacy-benefit-type`), and a cost the file gives with a minimum or a maximum carries them in the extension `https://fhir.haau3.com/platform/StructureDefinition/part-d-cost-range`. Every plan in CMS's monthly Part D file has a drug plan, a stand-alone drug plan included, which has no medical InsurancePlan; the file leaves out employer plans. No search finds a drug plan. A drug plan read is counted as Pharmacy Benefits.
    *
    * `GET /v1/fhir/r4/InsurancePlan/{id}`
    */
@@ -178,9 +195,20 @@ export abstract class Operations extends Transport {
   }
 
   /**
+   * Read a drug a Part D formulary lists
+   *
+   * Read one drug by its id, `FormularyDrug-` followed by its RxNorm code: `FormularyDrug-311354`. A drug no Part D formulary lists answers `404`.
+   *
+   * `GET /v1/fhir/r4/MedicationKnowledge/{id}`
+   */
+  readMedicationKnowledge(id: string, options?: RequestOptions): APIPromise<ResponseOf<"readMedicationKnowledge">> {
+    return this.operation<ResponseOf<"readMedicationKnowledge">>({ method: "GET", path: "/v1/fhir/r4/MedicationKnowledge/{id}", pathParams: { id }, expects: ["MedicationKnowledge"] }, options);
+  }
+
+  /**
    * Read an Organization
    *
-   * Read one organization, payer or network by id, as returned by a search on this service. A pharmacy's organization (`Organization-pharmacy-{NPI}`, from a pharmacy search on `HealthcareService`) is read back from the same records as a pharmacy search, a deactivated pharmacy marked `active: false`; `Organization-{NPI}` is the directory's own record. A Medicare Part D plan's pharmacy networks are read by id, and no `Organization` search lists them: `type=ntwk` lists the directory's own networks. A Part D plan names up to four networks, one for each kind of pharmacy CMS's Part D files flag: `retail`, `mail-order`, `preferred-retail`, `preferred-mail-order`. A network's id is `Organization-part-d-{plan}-{kind}`, with the plan's id as `InsurancePlan` serves it: `Organization-part-d-H2406-013-000-preferred-retail`. A mail order network may be a pharmacy search's only criterion; a retail network narrows a search by place or name. A read answers an `Organization` typed `ntwk`, named for the plan and the kind, with its contract's name in `partOf` as CMS's file writes it, the contract year as HL7's organization-period extension, the CMS file in `meta.source` and the last day it covers in the `lastSourceSync` extension on `meta`. A plan CMS's file for the month does not hold, and a kind the plan lists no pharmacy of, each answer 404 and say which. The directory's own searches refuse a Part D network's id.
+   * Read one organization, payer or network by id, as returned by a search on this service. A pharmacy's organization (`Organization-pharmacy-{NPI}`, from a pharmacy search) is read back from the same records as a pharmacy search, a deactivated pharmacy marked `active: false`; `Organization-{NPI}` is the directory's own record. A Medicare Part D plan's pharmacy networks are read by id, and no `Organization` search lists them: `type=ntwk` lists the directory's own networks. A Part D plan names up to four networks, one for each kind of pharmacy CMS's Part D files flag: `retail`, `mail-order`, `preferred-retail`, `preferred-mail-order`. A network's id is `Organization-part-d-{plan}-{kind}`, with the plan's id as `InsurancePlan` serves it: `Organization-part-d-H2406-013-000-preferred-retail`. A mail order network may be a pharmacy search's only criterion; a retail network narrows a search by place or name. A read answers an `Organization` typed `ntwk`, named for the plan and the kind, with its contract's name in `partOf` as CMS's file writes it, the contract year as HL7's organization-period extension, the CMS file in `meta.source` and the last day it covers in the `lastSourceSync` extension on `meta`. A plan CMS's file for the month does not hold, and a kind the plan lists no pharmacy of, each answer 404 and say which. The directory's own searches refuse a Part D network's id.
    *
    * `GET /v1/fhir/r4/Organization/{id}`
    */
@@ -298,6 +326,19 @@ export abstract class Operations extends Transport {
   }
 
   /**
+   * Find drugs on a Part D formulary
+   *
+   * Search the items of the Medicare Part D formularies in CMS's monthly file: each a drug on one formulary, as the FormularyItem of HL7's Da Vinci US Drug Formulary guide, 2.1.0 (a `Basic`). An item states the drug's tier (`1` to `6`, from `https://fhir.haau3.com/platform/CodeSystem/part-d-drug-tier`), whether it needs prior authorization or step therapy, its quantity limit, and the ways to fill it that every plan on the formulary prices, and names the month of CMS's file in the `https://fhir.haau3.com/platform/StructureDefinition/part-d-data-month` extension. A search needs `formulary`, `subject` or `_id`; `drug-tier` and `pharmacy-benefit-type` narrow it. `_include=Basic:formulary` adds each item's formulary and `_include=Basic:subject` its drug; `total` counts the items only.
+   *
+   * A search that finds no item answers `200` with an `OperationOutcome` entry saying so, with the month of CMS's file: a drug not on a formulary is an answer. A formulary that does not exist is refused by name. A formulary lists what a plan covers; it is not a statement of what a member will pay or be given. Follow the `next` link to continue: its cursor belongs to the one search, and answers `410` once a newer month is served.
+   *
+   * `GET /v1/fhir/r4/Basic`
+   */
+  searchBasic(params?: SearchBasicParams, options?: RequestOptions): APIPromise<ResponseOf<"searchBasic">> {
+    return this.operation<ResponseOf<"searchBasic">>({ method: "GET", path: "/v1/fhir/r4/Basic", query: params, expects: ["Bundle"] }, options);
+  }
+
+  /**
    * Find endpoints
    *
    * Search `Endpoint` by managing organization; `connection-type`, `status` and `name` narrow a search but cannot stand alone.
@@ -315,9 +356,9 @@ export abstract class Operations extends Transport {
    *
    * **The directory's services**, by location, or by network beside a location. The directory's service records name a network and, for a few, a location; none names an organization, so `organization` is refused on this search rather than answered with nothing.
    *
-   * **Pharmacies**, modelled as NDH 2.0.0 models them: each match is a pharmacy service, with category `pharm` and its NUCC pharmacy codes as `specialty`, provided by an organization at a store. Start the search with `service-category=pharm` (every kind) or `specialty` (one kind or several, separated by commas). A pharmacy search needs any one of: `location.address-postalcode` (a ZIP code or its first two or more digits), `location.address-state`, `name`, one pharmacy's `organization` or `organization.identifier`, or a Medicare Part D plan's mail order `network`. `location.address-city` narrows a search by state, and a retail `network` narrows a search by place or name. Add `_include=HealthcareService:organization` and `_include=HealthcareService:location` to get each pharmacy's organization (its NPI) and store (its address) in the same bundle.
+   * **Pharmacies**, modelled as NDH 2.0.0 models them: each match is a pharmacy service, with category `pharm` and its NUCC pharmacy codes as `specialty`, provided by an organization at a store. Start the search with `service-category=pharm` (every kind) or `specialty` (one kind or several, separated by commas). A pharmacy search needs any one of: `location.near` (a point), `location.address-postalcode` (a ZIP code or its first two or more digits), `location.address-state`, `name`, one pharmacy's `organization` or `organization.identifier`, or a Medicare Part D plan's mail order `network`. `location.address-city` narrows a search by state, and a retail `network` narrows a search by place or name. Add `_include=HealthcareService:organization` and `_include=HealthcareService:location` to get each pharmacy's organization (its NPI) and store (its address) in the same bundle.
    *
-   * Results come in one fixed order, the pharmacy's name ignoring case and then its NPI, the same on every page, and the searchset carries `total`. A continuation goes on in that order from the last pharmacy shown, so the weekly update does not cut a search short. Pharmacies come from NPPES, CMS's NPI Registry, through CMS's monthly and weekly files, updated weekly, until CMS's National Provider Directory serves them. Each resource's `meta.source` names the CMS file its record came from, which may no longer open once CMS removes it, and its `lastSourceSync` extension on `meta` the last day of NPPES data the answer holds. Each pharmacy is found and served at its primary practice address. A pharmacy's three ids, its service's, its organization's (`Organization-pharmacy-{NPI}`) and its store's, are read back from the same records, so a search and a read return the same record; they would change if the search moved to the directory. `Organization-{NPI}` is the directory's own record of an organization. A pharmacy NPPES lists as deactivated is served marked `active: false`, with its deactivation date, if it was deactivated since NPPES's November 2026 monthly file, and `active=true` asks for active pharmacies only. A pharmacy's ids are read by id; the directory's own searches refuse them. One store can bill under more than one NPI, and each is served as its own pharmacy.
+   * A pharmacy search that sends `location.near`, or a five-digit ZIP code or ZIP+4 in `location.address-postalcode`, comes nearest first: from the point sent, or from the ZIP code area's internal point as the U.S. Census Bureau publishes it. Each match carries its straight-line distance in `search.extension`, HL7's `location-distance` (`http://hl7.org/fhir/StructureDefinition/location-distance`), in the unit `location.near` asked for and otherwise in kilometres, and ties go by NPI. A store's point is in `Location.position`, from the U.S. Census Bureau's geocoder, which places an address along its street's range of numbers. A store it could not place has no `position` and is measured from its own ZIP code area's point instead, its distance marked approximate by haau3's `location-distance-approximate` extension (`https://fhir.haau3.com/platform/StructureDefinition/location-distance-approximate`, `true`); a point search includes it when that point is within its distance. Every store at its own point comes first, then every one measured from its ZIP code area's point, each nearest first, then every one with neither, with no distance, which a point search leaves out. A search by a ZIP code's first digits, or by a ZIP code the Census Bureau gives no area, is not measured: it comes in the order below, and its bundle says so in an `OperationOutcome` entry. Any other pharmacy search comes in one fixed order, the pharmacy's name ignoring case and then its NPI. Every order is the same on every page, the searchset carries `total`, and a continuation goes on in that order from the last pharmacy shown, so the weekly update does not cut a search short. Pharmacies come from NPPES, CMS's NPI Registry, through CMS's monthly and weekly files, updated weekly. Each resource's `meta.source` names the CMS file its record came from, which may no longer open once CMS removes it, and its `lastSourceSync` extension on `meta` the last day of NPPES data the answer holds. Each pharmacy is found and served at its primary practice address. A pharmacy's three ids, its service's, its organization's (`Organization-pharmacy-{NPI}`) and its store's, are read back from the same records, so a search and a read return the same record; they would change if pharmacies were ever served from CMS's National Provider Directory. `Organization-{NPI}` is the directory's own record of an organization. A pharmacy NPPES lists as deactivated is served marked `active: false`, with its deactivation date, if it was deactivated since NPPES's November 2026 monthly file, and `active=true` asks for active pharmacies only. A pharmacy's ids are read by id; the directory's own searches refuse them. One store can bill under more than one NPI, and each is served as its own pharmacy.
    *
    * **A Medicare Part D plan's pharmacies**: add `network` to a pharmacy search. A Part D plan names up to four networks, one for each kind of pharmacy CMS's Part D files flag: `retail`, `mail-order`, `preferred-retail`, `preferred-mail-order`. A network's id is `Organization-part-d-{plan}-{kind}`, with the plan's id as `InsurancePlan` serves it: `Organization-part-d-H2406-013-000-preferred-retail`. A mail order network may be a pharmacy search's only criterion; a retail network narrows a search by place or name. Every pharmacy's service carries haau3's Part D Listing extension (`https://fhir.haau3.com/platform/StructureDefinition/part-d-listing`): `listed`, whether any Medicare Part D plan's pharmacy list names it; `asOf`, the month CMS's Part D file covers; and `contractYear`, the year that file's plans are for, which from October is the coming year. In a search narrowed by `network`, each pharmacy also names every one of that plan's networks that lists it, in NDH's Network Reference extension, so a search of a plan's retail network shows which pharmacies it prefers. CMS publishes the files monthly, and a plan can change its list from one month to the next. A list names retail and mail order pharmacies only, and can name an organization NPPES does not class as a pharmacy, which no pharmacy search returns: `InsurancePlan/{id}/$in-network` answers for one by its NPI. If the Part D files cannot be read, a search with no `network` still answers, without the extension, and its bundle says so in an `OperationOutcome` entry.
    *
@@ -336,7 +377,11 @@ export abstract class Operations extends Transport {
    *
    * Every other parameter is refused by name rather than ignored, so a search never quietly answers a different question than the one asked. `address-state` and `address-postalcode` are refused with a pointer to the coverage-area parameters, because in FHIR R4 they search a plan's contact address.
    *
-   * Drug-only and dental-only plans are not served. An identifier search that finds one answers no plan and an `OperationOutcome` entry saying why.
+   * A stand-alone drug plan and a dental-only plan are not medical plans, and no search finds one. An identifier search that matches one answers no plan and an `OperationOutcome` entry saying why. For a stand-alone drug plan in CMS's Part D file the entry names its drug plan's id (`DrugPlan-S5743-001-000`), which `GET /v1/fhir/r4/InsurancePlan/{id}` reads.
+   *
+   * A Medicare Advantage plan with Part D names its Part D formulary on its coverage, in the FormularyReference extension of HL7's Da Vinci US Drug Formulary guide. When the formulary could not be read, the plans are answered without it and an `OperationOutcome` entry says so.
+   *
+   * `type=DRUGPOL` finds Medicare Part D formularies instead of plans, each as Da Vinci's Formulary, from CMS's monthly file: by `identifier` (CMS's formulary id, `00027002`), a form of `name` or `_id`, or alone for every formulary, in order of id. It refuses the parameters that find plans by where they are sold or to whom. A formulary search is counted as Pharmacy Benefits.
    *
    * `GET /v1/fhir/r4/InsurancePlan`
    */
@@ -356,13 +401,28 @@ export abstract class Operations extends Transport {
   }
 
   /**
+   * Find drugs any Part D formulary lists
+   *
+   * Search the drugs the Medicare Part D formularies in CMS's monthly file list, each as the FormularyDrug of HL7's Da Vinci US Drug Formulary guide, 2.1.0 (a `MedicationKnowledge`): its RxNorm code and name, then each dose form group RxNorm puts it in, named from haau3's RxNorm release. A search needs `code`, `drug-name` or `_id`. `code` matches a drug's own code or one of its groups', and `drug-name` the start of either's name. To find the formularies a drug is on, search `Basic` by `subject`.
+   *
+   * `GET /v1/fhir/r4/MedicationKnowledge`
+   */
+  searchMedicationKnowledge(params?: SearchMedicationKnowledgeParams, options?: RequestOptions): APIPromise<ResponseOf<"searchMedicationKnowledge">> {
+    return this.operation<ResponseOf<"searchMedicationKnowledge">>({ method: "GET", path: "/v1/fhir/r4/MedicationKnowledge", query: params, expects: ["Bundle"] }, options);
+  }
+
+  /**
    * Find organizations, payers and networks
    *
-   * Search `Organization` by name, NPI, parent (`partof`) or type. `type=ntwk` lists the insurance networks the directory holds and `type=pay` its payers; any other type, `active` and the address parameters narrow a search but cannot stand alone.
+   * Search `Organization` by name, NPI, parent (`partof`) or type. `type=ntwk` lists the insurance networks the directory holds and `type=pay` its payers; `type=pharmacy` searches pharmacies' organizations, below; any other type, `active` and the address parameters narrow a search of the directory but cannot stand alone.
    *
    * The directory records networks by the text of their type rather than a code. This service searches that text for `type=ntwk` and confirms every answer is a network; if the directory changes how it records them, the search answers 502 rather than serve something else.
    *
    * An NPI search can return a parent organization beside the practice, when the parent lists the NPI among several. `_revinclude` brings the roles, affiliations, locations and endpoints that point at each match, up to 100 per page.
+   *
+   * **Pharmacies' organizations**: `type=pharmacy`, HL7's organization type, bare or as `http://terminology.hl7.org/CodeSystem/organization-type|pharmacy`, finds pharmacies' organizations, from the same records as a pharmacy search on `HealthcareService`: each match is `Organization-pharmacy-{NPI}`, the record a read of that id returns. It needs any one of: `address-postalcode` (a ZIP code or its first two or more digits), `address-state`, `name` or `identifier`; `address-city` narrows a search by state. An address matches the pharmacy's store only, never a mailing or billing address, and a name matches its name or a name it does business as. Without `active`, active and deactivated pharmacies are both returned, each marked. `partof`, `_id`, `_include` and `_revinclude` are refused on it: for a pharmacy's service and store, search `HealthcareService?service-category=pharm` with `_include=HealthcareService:organization` and `_include=HealthcareService:location`.
+   *
+   * Results come in one fixed order, the pharmacy's name ignoring case and then its NPI, the same on every page, and the searchset carries `total`. A continuation goes on in that order from the last pharmacy shown, so the weekly update does not cut a search short. Pharmacies come from NPPES, CMS's NPI Registry, through CMS's monthly and weekly files, updated weekly. Each resource's `meta.source` names the CMS file its record came from, which may no longer open once CMS removes it, and its `lastSourceSync` extension on `meta` the last day of NPPES data the answer holds. Each pharmacy is found and served at its primary practice address. A pharmacy's three ids, its service's, its organization's (`Organization-pharmacy-{NPI}`) and its store's, are read back from the same records, so a search and a read return the same record; they would change if pharmacies were ever served from CMS's National Provider Directory. `Organization-{NPI}` is the directory's own record of an organization. A pharmacy NPPES lists as deactivated is served marked `active: false`, with its deactivation date, if it was deactivated since NPPES's November 2026 monthly file, and `active=true` asks for active pharmacies only. A pharmacy's ids are read by id; the directory's own searches refuse them.
    *
    * A Medicare Part D plan's pharmacy networks are read by id, and no `Organization` search lists them: `type=ntwk` lists the directory's own networks. A Part D plan names up to four networks, one for each kind of pharmacy CMS's Part D files flag: `retail`, `mail-order`, `preferred-retail`, `preferred-mail-order`. A network's id is `Organization-part-d-{plan}-{kind}`, with the plan's id as `InsurancePlan` serves it: `Organization-part-d-H2406-013-000-preferred-retail`. A mail order network may be a pharmacy search's only criterion; a retail network narrows a search by place or name. A read answers an `Organization` typed `ntwk`, named for the plan and the kind, with its contract's name in `partOf` as CMS's file writes it, the contract year as HL7's organization-period extension, the CMS file in `meta.source` and the last day it covers in the `lastSourceSync` extension on `meta`. A plan CMS's file for the month does not hold, and a kind the plan lists no pharmacy of, each answer 404 and say which. The directory's own searches refuse a Part D network's id.
    *

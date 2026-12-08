@@ -9,10 +9,12 @@ import type {
   CodeSystemValidateCodeParams,
   FhirMetadataParams,
   ListInsurancePlanCountiesParams,
+  SearchBasicParams,
   SearchEndpointParams,
   SearchHealthcareServiceParams,
   SearchInsurancePlanParams,
   SearchLocationParams,
+  SearchMedicationKnowledgeParams,
   SearchOrganizationParams,
   SearchOrganizationAffiliationParams,
   SearchPractitionerParams,
@@ -94,6 +96,15 @@ export class BatchBuilder {
   }
 
   /**
+   * Read a drug on a Part D formulary, as one entry of a batch. Called as `Haau3.readBasic` is.
+   *
+   * `GET /v1/fhir/r4/Basic/{id}`
+   */
+  readBasic(id: string): BatchEntry<ResponseOf<"readBasic">> {
+    return entry<ResponseOf<"readBasic">>({ method: "GET", path: "/v1/fhir/r4/Basic/{id}", pathParams: { id }, expects: ["Basic"] });
+  }
+
+  /**
    * Read an Endpoint, as one entry of a batch. Called as `Haau3.readEndpoint` is.
    *
    * `GET /v1/fhir/r4/Endpoint/{id}`
@@ -127,6 +138,15 @@ export class BatchBuilder {
    */
   readLocation(id: string): BatchEntry<ResponseOf<"readLocation">> {
     return entry<ResponseOf<"readLocation">>({ method: "GET", path: "/v1/fhir/r4/Location/{id}", pathParams: { id }, expects: ["Location"] });
+  }
+
+  /**
+   * Read a drug a Part D formulary lists, as one entry of a batch. Called as `Haau3.readMedicationKnowledge` is.
+   *
+   * `GET /v1/fhir/r4/MedicationKnowledge/{id}`
+   */
+  readMedicationKnowledge(id: string): BatchEntry<ResponseOf<"readMedicationKnowledge">> {
+    return entry<ResponseOf<"readMedicationKnowledge">>({ method: "GET", path: "/v1/fhir/r4/MedicationKnowledge/{id}", pathParams: { id }, expects: ["MedicationKnowledge"] });
   }
 
   /**
@@ -193,6 +213,15 @@ export class BatchBuilder {
   }
 
   /**
+   * Find drugs on a Part D formulary, as one entry of a batch. Called as `Haau3.searchBasic` is.
+   *
+   * `GET /v1/fhir/r4/Basic`
+   */
+  searchBasic(params?: SearchBasicParams): BatchEntry<ResponseOf<"searchBasic">> {
+    return entry<ResponseOf<"searchBasic">>({ method: "GET", path: "/v1/fhir/r4/Basic", query: params, expects: ["Bundle"] });
+  }
+
+  /**
    * Find endpoints, as one entry of a batch. Called as `Haau3.searchEndpoint` is.
    *
    * `GET /v1/fhir/r4/Endpoint`
@@ -226,6 +255,15 @@ export class BatchBuilder {
    */
   searchLocation(params?: SearchLocationParams): BatchEntry<ResponseOf<"searchLocation">> {
     return entry<ResponseOf<"searchLocation">>({ method: "GET", path: "/v1/fhir/r4/Location", query: params, expects: ["Bundle"] });
+  }
+
+  /**
+   * Find drugs any Part D formulary lists, as one entry of a batch. Called as `Haau3.searchMedicationKnowledge` is.
+   *
+   * `GET /v1/fhir/r4/MedicationKnowledge`
+   */
+  searchMedicationKnowledge(params?: SearchMedicationKnowledgeParams): BatchEntry<ResponseOf<"searchMedicationKnowledge">> {
+    return entry<ResponseOf<"searchMedicationKnowledge">>({ method: "GET", path: "/v1/fhir/r4/MedicationKnowledge", query: params, expects: ["Bundle"] });
   }
 
   /**
